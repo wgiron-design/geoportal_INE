@@ -1,207 +1,288 @@
 /**
  * config.js — Configuración central del Geoportal INE
  * =====================================================
- * Centraliza todos los parámetros de conexión a GeoServer y las
- * utilidades de persistencia (localStorage) compartidas entre el
- * geoportal público y el panel de administración.
+ * Centraliza todos los parámetros de conexión a GeoServer, la vista
+ * inicial del mapa y las utilidades de persistencia (localStorage)
+ * compartidas entre el geoportal público y el panel de administración.
  *
  * ARQUITECTURA DE PROXY (solución CORS):
- *   El servidor proxy_server.py corre en puerto 3000 y reenvía:
+ *   El servidor proxy_server.py corre en puerto 3000 y reenvía
+ *   (únicamente bajo lista blanca hacia localhost:8080):
  *     /proxy/wms  →  http://localhost:8080/geoserver/INE/wms
  *     /proxy/wfs  →  http://localhost:8080/geoserver/INE/wfs
  *
- *   Esto permite que el browser haga fetch a mismo origen (localhost:3000)
- *   sin restricciones CORS, y el proxy Python agrega los headers necesarios.
- *
- * Capas confirmadas en GeoServer (obtenidas de WFS GetCapabilities):
- *   INE:departamentos_16  →  polygon
- *   INE:municipios_16     →  polygon
- *   INE:rios_16           →  line
- *   INE:poblados_16       →  point
+ * Capas confirmadas en GeoServer (WFS DescribeFeatureType / GetCapabilities):
+ *   INE:departamentos_16  →  polygon  (campo: departamen)
+ *   INE:municipios_16     →  polygon  (campo: municipio)
+ *   INE:rios_16           →  line     (campo: nombre)
+ *   INE:poblados_16       →  point    (campo: lugar_pobl)
  */
 
 'use strict';
 
 /* ──────────────────────────────────────────────────────────────
+   VISTA INICIAL Y EXTENT DEL MAPA (constante única)
+   BBOX real de Guatemala obtenido de WMS GetCapabilities:
+     [-92.346050, 13.702831] → [-88.065637, 18.496952]
+────────────────────────────────────────────────────────────── */
+const MAP_INITIAL_VIEW = {
+  center:  [15.65, -90.23],
+  zoom:    7,
+  minZoom: 2,
+  maxZoom: 19,
+  bounds: [
+    [13.702831, -92.346050],
+    [18.496952, -88.065637],
+  ],
+};
+
+/* ──────────────────────────────────────────────────────────────
    PARÁMETROS DE CONEXIÓN GEOSERVER
-   URLs reales (directas a GeoServer, para referencia):
-     WMS: http://localhost:8080/geoserver/INE/wms?request=GetCapabilities
-     WFS: http://localhost:8080/geoserver/INE/wfs?request=GetCapabilities
-   URLs usadas por el cliente (vía proxy CORS en puerto 3000):
-     /proxy/wms
-     /proxy/wfs
 ────────────────────────────────────────────────────────────── */
 const GEOSERVER_CONFIG = {
-  /**
-   * URL de proxy WMS (relativa al servidor actual en puerto 3000).
-   * El proxy_server.py reenvía estas peticiones a GeoServer :8080.
-   * URL directa real: http://localhost:8080/geoserver/INE/wms
-   */
-  wmsUrl: '/proxy/wms',
-
-  /**
-   * URL de proxy WFS (relativa al servidor actual en puerto 3000).
-   * URL directa real: http://localhost:8080/geoserver/INE/wfs
-   */
-  wfsUrl: '/proxy/wfs',
-
-  /** URL real del WMS (para mostrar en UI informativa) */
-  wmsUrlReal: 'http://localhost:8080/geoserver/INE/wms',
-
-  /** URL real del WFS (para mostrar en UI informativa) */
-  wfsUrlReal: 'http://localhost:8080/geoserver/INE/wfs',
-
-  /** Workspace de GeoServer */
-  workspace: 'INE',
-
-  /** URL de administración GeoServer */
-  adminUrl: 'http://localhost:8080/geoserver/web/',
-
-  /** Versión WMS confirmada (responde WMS_Capabilities version="1.3.0") */
-  wmsVersion: '1.3.0',
-
-  /** Versión WFS confirmada (responde WFS_Capabilities version="2.0.0") */
-  wfsVersion: '2.0.0',
-
-  /** Formato de imagen WMS */
+  wmsUrl:        '/proxy/wms',
+  wfsUrl:        '/proxy/wfs',
+  wmsUrlReal:    'http://localhost:8080/geoserver/INE/wms',
+  wfsUrlReal:    'http://localhost:8080/geoserver/INE/wfs',
+  workspace:     'INE',
+  adminUrl:      'http://localhost:8080/geoserver/web/',
+  wmsVersion:    '1.3.0',
+  wfsVersion:    '2.0.0',
   defaultFormat: 'image/png',
 };
 
 /* ──────────────────────────────────────────────────────────────
-   CAPAS CONOCIDAS (obtenidas del WFS GetCapabilities real)
-   Fuente: http://localhost:8080/geoserver/INE/wfs?request=GetCapabilities
+   CAPAS CONOCIDAS DE GEOSERVER
    CRS nativo: EPSG:32616 (UTM zona 16N)
-   BBOX WGS84: Guatemala ~[-92.35, 13.70] → [-88.07, 18.50]
+   Estado inicial por defecto: solo Departamentos y Municipios activas.
 ────────────────────────────────────────────────────────────── */
 const KNOWN_LAYERS = {
   'INE:departamentos_16': {
-    geomType: 'polygon',
-    title:    'Departamentos 2016',
-    bbox:     [-92.346, 13.703, -88.066, 18.497],
+    geomType:       'polygon',
+    title:          'Departamentos 2016',
+    bbox:           [-92.346012, 13.702831, -88.065637, 18.496952],
+    defaultVisible: true,
+    searchField:    'departamen',
+    defaultStyle:   {
+      stroke:      '#e41a1c',
+      strokeWidth: 3,
+      fill:        '#e41a1c',
+      fillOpacity: 0,
+      labelField:  'departamen',
+    },
   },
   'INE:municipios_16': {
-    geomType: 'polygon',
-    title:    'Municipios 2016',
-    bbox:     [-92.346, 13.703, -88.066, 18.497],
+    geomType:       'polygon',
+    title:          'Municipios 2016',
+    bbox:           [-92.346050, 13.703001, -88.065638, 18.496952],
+    defaultVisible: true,
+    searchField:    'municipio',
+    defaultStyle:   {
+      stroke:      '#ef8500',
+      strokeWidth: 1.5,
+      fill:        '#ef8500',
+      fillOpacity: 0,
+    },
   },
   'INE:rios_16': {
-    geomType: 'line',
-    title:    'Ríos 2016',
-    bbox:     [-92.327, 13.704, -88.211, 17.851],
+    geomType:       'line',
+    title:          'Ríos 2016',
+    bbox:           [-92.326538, 13.703872, -88.210578, 17.851067],
+    defaultVisible: false,
+    searchField:    'nombre',
+    defaultStyle:   {
+      stroke:      '#1169f7',
+      strokeWidth: 1.5,
+    },
   },
   'INE:poblados_16': {
-    geomType: 'point',
-    title:    'Poblados 2016',
-    bbox:     [-92.305, 13.715, -88.242, 17.809],
+    geomType:       'point',
+    title:          'Poblados 2016',
+    bbox:           [-92.305056, 13.714857, -88.241504, 17.809019],
+    defaultVisible: false,
+    searchField:    'lugar_pobl',
+    defaultStyle:   {
+      fill:        '#beb297',
+      stroke:      '#232323',
+      strokeWidth: 0.5,
+      size:        5,
+    },
   },
 };
 
 /* ──────────────────────────────────────────────────────────────
-   CLAVE DE ALMACENAMIENTO EN localStorage
+   CLAVE DE ADMIN (NO MODIFICAR — compartida con admin/index.html)
 ────────────────────────────────────────────────────────────── */
 const LS_KEY = 'geoportal_ine_layers_config';
 
-/**
- * Lee la configuración de capas desde localStorage.
- * @returns {Object} { "INE:capa": { enabled, title, geomType, order }, ... }
- */
 function getLayersConfig() {
   try {
     const raw = localStorage.getItem(LS_KEY);
-    return raw ? JSON.parse(raw) : {};
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
   } catch (e) {
-    console.warn('[config] Error leyendo localStorage:', e);
+    console.warn('[config] Error leyendo localStorage admin:', e);
     return {};
   }
 }
 
-/**
- * Persiste la configuración de capas en localStorage.
- * @param {Object} config
- */
 function saveLayersConfig(config) {
   try {
     localStorage.setItem(LS_KEY, JSON.stringify(config));
   } catch (e) {
-    console.error('[config] Error guardando en localStorage:', e);
+    console.error('[config] Error guardando en localStorage admin:', e);
     throw e;
   }
 }
 
-/**
- * Verifica si una capa específica está habilitada para el geoportal.
- * @param {string} layerName
- * @returns {boolean}
- */
 function isLayerEnabled(layerName) {
   const config = getLayersConfig();
   return config[layerName]?.enabled === true;
 }
 
 /* ──────────────────────────────────────────────────────────────
-   CLASIFICACIÓN DE GEOMETRÍA
+   PERSISTENCIA DE ESTADO DEL VISOR (geoportal:capas:v1)
+   Valida esquema estricto y ofrece fallback seguro ante corrupción.
 ────────────────────────────────────────────────────────────── */
+const PORTAL_STATE_KEY = 'geoportal:capas:v1';
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
-/**
- * Devuelve el tipo de geometría de una capa.
- * Primero busca en KNOWN_LAYERS (capas confirmadas).
- * Luego aplica heurística por nombre.
- * Finalmente consulta WFS DescribeFeatureType como fallback.
- *
- * @param {string} layerName - Ej: "INE:departamentos_16"
- * @returns {Promise<'polygon'|'line'|'point'|'unknown'>}
- */
-async function classifyLayer(layerName) {
-  // 1) Capas conocidas (instantáneo, sin red)
-  if (KNOWN_LAYERS[layerName]) {
-    return KNOWN_LAYERS[layerName].geomType;
+function isValidHexColor(val) {
+  return typeof val === 'string' && HEX_COLOR_RE.test(val.trim());
+}
+
+function _clampNumber(val, min, max, fallback) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function _sanitizeStylePatch(patch) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return null;
+  const out = {};
+  if (isValidHexColor(patch.stroke)) out.stroke = patch.stroke.trim();
+  if (isValidHexColor(patch.fill))   out.fill   = patch.fill.trim();
+  if (patch.fillOpacity !== undefined) {
+    out.fillOpacity = _clampNumber(patch.fillOpacity, 0, 1, 0.25);
   }
+  if (patch.weight !== undefined) {
+    out.weight = _clampNumber(patch.weight, 0.5, 10, 2);
+  }
+  if (patch.size !== undefined) {
+    out.size = _clampNumber(patch.size, 2, 20, 5);
+  }
+  if (typeof patch.cssFilter === 'string' && patch.cssFilter.length < 120) {
+    out.cssFilter = patch.cssFilter;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
 
-  // 2) Heurística por nombre
-  const short     = layerName.includes(':') ? layerName.split(':').pop() : layerName;
-  const heuristic = classifyLayerByName(short);
-  if (heuristic !== 'unknown') return heuristic;
-
-  // 3) WFS DescribeFeatureType (fallback de red)
-  return classifyLayerByWFS(layerName);
+function _defaultPortalState() {
+  return {
+    version:        1,
+    basemap:        'osm',
+    basemapOpacity: 1,
+    wmsOrder:       [],
+    wms:            {},
+    local:          {},
+  };
 }
 
 /**
- * Heurística de clasificación por nombre de capa.
- * @param {string} name - Nombre corto (sin prefijo de workspace)
- * @returns {'polygon'|'line'|'point'|'unknown'}
+ * Lee y valida geoportal:capas:v1 desde localStorage.
+ * Si el JSON está corrupto o tiene estructura inválida, devuelve estado por defecto.
  */
+function loadPortalState() {
+  const fallback = _defaultPortalState();
+  try {
+    const raw = localStorage.getItem(PORTAL_STATE_KEY);
+    if (!raw) return fallback;
+    const data = JSON.parse(raw);
+    if (!data || typeof data !== 'object' || Array.isArray(data) || data.version !== 1) {
+      return fallback;
+    }
+
+    const validBasemaps = ['osm', 'satellite', 'dark', 'topo'];
+    const result = _defaultPortalState();
+    result.basemap = validBasemaps.includes(data.basemap) ? data.basemap : 'osm';
+    result.basemapOpacity = _clampNumber(data.basemapOpacity, 0, 1, 1);
+
+    if (Array.isArray(data.wmsOrder)) {
+      result.wmsOrder = data.wmsOrder.filter(x => typeof x === 'string' && x.length > 0 && x.length < 120);
+    }
+
+    if (data.wms && typeof data.wms === 'object' && !Array.isArray(data.wms)) {
+      for (const [k, v] of Object.entries(data.wms)) {
+        if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+        result.wms[k] = {
+          visible:     typeof v.visible === 'boolean' ? v.visible : undefined,
+          opacity:     v.opacity !== undefined ? _clampNumber(v.opacity, 0, 1, 1) : 1,
+          styleName:   typeof v.styleName === 'string' ? v.styleName : null,
+          customStyle: _sanitizeStylePatch(v.customStyle),
+        };
+      }
+    }
+
+    if (data.local && typeof data.local === 'object' && !Array.isArray(data.local)) {
+      for (const [k, v] of Object.entries(data.local)) {
+        if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+        result.local[k] = {
+          visible:     typeof v.visible === 'boolean' ? v.visible : false,
+          opacity:     v.opacity !== undefined ? _clampNumber(v.opacity, 0, 1, 1) : 1,
+          customStyle: _sanitizeStylePatch(v.customStyle),
+        };
+      }
+    }
+
+    return result;
+  } catch (e) {
+    console.warn('[config] localStorage geoportal:capas:v1 corrupto, usando fallback:', e);
+    return fallback;
+  }
+}
+
+function savePortalState(stateObj) {
+  try {
+    const payload = {
+      version:        1,
+      basemap:        stateObj.basemap || 'osm',
+      basemapOpacity: _clampNumber(stateObj.basemapOpacity, 0, 1, 1),
+      wmsOrder:       Array.isArray(stateObj.wmsOrder) ? stateObj.wmsOrder : [],
+      wms:            stateObj.wms && typeof stateObj.wms === 'object' ? stateObj.wms : {},
+      local:          stateObj.local && typeof stateObj.local === 'object' ? stateObj.local : {},
+    };
+    localStorage.setItem(PORTAL_STATE_KEY, JSON.stringify(payload));
+  } catch (e) {
+    console.warn('[config] No se pudo guardar geoportal:capas:v1:', e);
+  }
+}
+
+/* ──────────────────────────────────────────────────────────────
+   CLASIFICACIÓN DE GEOMETRÍA
+────────────────────────────────────────────────────────────── */
+async function classifyLayer(layerName) {
+  if (KNOWN_LAYERS[layerName]) {
+    return KNOWN_LAYERS[layerName].geomType;
+  }
+  const short     = layerName.includes(':') ? layerName.split(':').pop() : layerName;
+  const heuristic = classifyLayerByName(short);
+  if (heuristic !== 'unknown') return heuristic;
+  return classifyLayerByWFS(layerName);
+}
+
 function classifyLayerByName(name) {
   const lower = name.toLowerCase();
-
-  const lineHints = [
-    'rio', 'rios', 'camino', 'caminos', 'via', 'vias', 'red',
-    'linea', 'lineas', 'carretera', 'ruta', 'limite', 'limites',
-    'frontera', 'canal', 'quebrada', 'arroyo',
-  ];
-  const pointHints = [
-    'poblad', 'pueblo', 'aldea', 'caserio', 'paraje', 'finca',
-    'ciudad', 'cabecera', 'punto', 'lugar', 'hospital', 'escuela',
-    'centro', 'puesto', 'delegacion', 'estacion',
-  ];
-  const polygonHints = [
-    'depto', 'departamento', 'municipio', 'region', 'zona',
-    'area', 'poligono', 'parcela', 'predio', 'lago', 'laguna',
-    'embalse', 'parque', 'reserva', 'bosque',
-  ];
+  const lineHints    = ['rio', 'rios', 'camino', 'caminos', 'via', 'vias', 'red', 'linea', 'lineas', 'carretera', 'ruta', 'limite', 'limites', 'frontera', 'canal', 'quebrada', 'arroyo'];
+  const pointHints   = ['poblad', 'pueblo', 'aldea', 'caserio', 'paraje', 'finca', 'ciudad', 'cabecera', 'punto', 'lugar', 'hospital', 'escuela', 'centro', 'puesto', 'delegacion', 'estacion'];
+  const polygonHints = ['depto', 'departamento', 'municipio', 'region', 'zona', 'area', 'poligono', 'parcela', 'predio', 'lago', 'laguna', 'embalse', 'parque', 'reserva', 'bosque'];
 
   for (const hint of lineHints)    if (lower.includes(hint)) return 'line';
   for (const hint of pointHints)   if (lower.includes(hint)) return 'point';
   for (const hint of polygonHints) if (lower.includes(hint)) return 'polygon';
-
   return 'unknown';
 }
 
-/**
- * Detecta la geometría consultando WFS DescribeFeatureType.
- * @param {string} layerName
- * @returns {Promise<'polygon'|'line'|'point'|'unknown'>}
- */
 async function classifyLayerByWFS(layerName) {
   try {
     const url = new URL(GEOSERVER_CONFIG.wfsUrl, window.location.origin);
@@ -216,12 +297,11 @@ async function classifyLayerByWFS(layerName) {
 
     const json  = await resp.json();
     const props = json?.featureTypes?.[0]?.properties || [];
-
     for (const prop of props) {
       const type = (prop.localType || prop.type || '').toLowerCase();
       if (type.includes('polygon') || type.includes('multipolygon')) return 'polygon';
       if (type.includes('linestring') || type.includes('multilinestring')) return 'line';
-      if (type.includes('point') || type.includes('multipoint'))   return 'point';
+      if (type.includes('point') || type.includes('multipoint')) return 'point';
     }
     return 'unknown';
   } catch (e) {
@@ -230,24 +310,23 @@ async function classifyLayerByWFS(layerName) {
   }
 }
 
-/**
- * Orden de dibujado: polígonos primero (fondo), puntos al final (encima).
- * @param {'polygon'|'line'|'point'|'unknown'} geomType
- * @returns {number}
- */
 function getDrawOrder(geomType) {
   return { polygon: 0, line: 1, point: 2, unknown: 1 }[geomType] ?? 1;
 }
 
 /* ──────────────────────────────────────────────────────────────
    EXPORTAR COMO GLOBALES
-   (compatible con <script> sin módulos ES)
 ────────────────────────────────────────────────────────────── */
-window.GEOSERVER_CONFIG      = GEOSERVER_CONFIG;
-window.KNOWN_LAYERS          = KNOWN_LAYERS;
-window.getLayersConfig       = getLayersConfig;
-window.saveLayersConfig      = saveLayersConfig;
-window.isLayerEnabled        = isLayerEnabled;
-window.classifyLayer         = classifyLayer;
-window.classifyLayerByName   = classifyLayerByName;
-window.getDrawOrder          = getDrawOrder;
+window.MAP_INITIAL_VIEW     = MAP_INITIAL_VIEW;
+window.GEOSERVER_CONFIG     = GEOSERVER_CONFIG;
+window.KNOWN_LAYERS         = KNOWN_LAYERS;
+window.PORTAL_STATE_KEY     = PORTAL_STATE_KEY;
+window.getLayersConfig      = getLayersConfig;
+window.saveLayersConfig     = saveLayersConfig;
+window.isLayerEnabled       = isLayerEnabled;
+window.loadPortalState      = loadPortalState;
+window.savePortalState      = savePortalState;
+window.isValidHexColor      = isValidHexColor;
+window.classifyLayer        = classifyLayer;
+window.classifyLayerByName  = classifyLayerByName;
+window.getDrawOrder         = getDrawOrder;
