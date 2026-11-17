@@ -1,0 +1,3365 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Geoportal INE</title>
+  <meta name="description"
+    content="Geoportal web interactivo con soporte WMS, herramientas de identificación y medición de distancias." />
+
+  <!-- ─────────────────────────────────────────────────────────────
+       DEPENDENCIAS EXTERNAS (CDN)
+       • Leaflet.js  → motor de mapas
+       • Leaflet.draw → herramienta de dibujo / medición (ligera)
+       • Font Inter   → tipografía moderna
+  ───────────────────────────────────────────────────────────── -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <!-- Leaflet.draw CSS -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css" />
+  <!-- shpjs: leer Shapefiles en el navegador -->
+  <script src="https://unpkg.com/shpjs@4.0.4/dist/shp.js"></script>
+  <!-- proj4js: reprojectar coordenadas UTM → WGS84 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.0/proj4.js"></script>
+  <!-- JSZip: crear archivos ZIP para descarga de Shapefiles -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+  <!-- ─────────────────────────────────────────────────────────────
+       ESTILOS GLOBALES
+  ───────────────────────────────────────────────────────────── -->
+  <style>
+    /* ── Reset y variables CSS ─────────────────────────────────── */
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      /* ── Paleta INE Guatemala (azul institucional) ── */
+      --color-bg: #EBF5FB;
+      --color-surface: #1565C0;
+      --color-surface-2: #1976D2;
+      --color-border: #90CAF9;
+      --color-text: #0D1B2A;
+      --color-text-muted: #546E7A;
+      --color-accent: #1565C0;
+      --color-accent-dark: #0D47A1;
+      --color-accent-glow: rgba(21, 101, 192, 0.22);
+      --color-success: #2E7D32;
+      --color-warning: #F57C00;
+      --color-danger: #C62828;
+      --color-danger-glow: rgba(198, 40, 40, 0.20);
+      --navbar-height: 60px;
+      --sidebar-width: 320px;
+      --radius: 8px;
+      --radius-sm: 5px;
+      --shadow: 0 4px 24px rgba(13, 71, 161, 0.18);
+      --transition: 0.2s ease;
+      --font: 'Inter', system-ui, sans-serif;
+    }
+
+    html,
+    body {
+      height: 100%;
+      overflow: hidden;
+      font-family: var(--font);
+      background: var(--color-bg);
+      color: var(--color-text);
+    }
+
+    /* ── Layout principal ──────────────────────────────────────── */
+    #app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    /* ── NAVBAR ────────────────────────────────────────────────── */
+    #navbar {
+      height: var(--navbar-height);
+      background: linear-gradient(90deg, #0D47A1 0%, #1565C0 60%, #1976D2 100%);
+      border-bottom: 3px solid #F57C00;
+      display: flex;
+      align-items: center;
+      padding: 0 16px;
+      gap: 8px;
+      z-index: 1000;
+      flex-shrink: 0;
+      box-shadow: 0 2px 12px rgba(13, 71, 161, 0.45);
+    }
+
+    /* Logo / Título */
+    #navbar-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-right: 16px;
+      text-decoration: none;
+    }
+
+    #navbar-brand .brand-logo {
+      height: 40px;
+      width: auto;
+      object-fit: contain;
+      filter: brightness(0) invert(1);
+      flex-shrink: 0;
+    }
+
+    #navbar-brand h1 {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.2px;
+      color: #ffffff;
+      -webkit-text-fill-color: #ffffff;
+      white-space: nowrap;
+    }
+
+    #navbar-brand span {
+      font-size: 10px;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.7);
+      background: rgba(255, 255, 255, 0.12);
+      padding: 2px 7px;
+      border-radius: 20px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      -webkit-text-fill-color: rgba(255, 255, 255, 0.7);
+    }
+
+    /* Separador vertical */
+    .nav-divider {
+      width: 1px;
+      height: 28px;
+      background: rgba(255, 255, 255, 0.25);
+      margin: 0 8px;
+      flex-shrink: 0;
+    }
+
+    /* Grupo de herramientas */
+    .tool-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    /* Botón de herramienta */
+    .tool-btn {
+      position: relative;
+      width: 36px;
+      height: 36px;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: var(--radius-sm);
+      color: rgba(255, 255, 255, 0.75);
+      font-size: 15px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all var(--transition);
+      outline: none;
+    }
+
+    .tool-btn:hover {
+      background: rgba(255, 255, 255, 0.15);
+      border-color: rgba(255, 255, 255, 0.3);
+      color: #ffffff;
+    }
+
+    .tool-btn:active {
+      transform: scale(0.93);
+    }
+
+    /* Estado activo (herramienta seleccionada) */
+    .tool-btn.active {
+      background: rgba(245, 124, 0, 0.25);
+      border-color: #F57C00;
+      color: #FFB74D;
+      box-shadow: 0 0 0 1px rgba(245, 124, 0, 0.3);
+    }
+
+    /* Tooltip */
+    .tool-btn::after {
+      content: attr(data-tooltip);
+      position: absolute;
+      bottom: -32px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0D47A1;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 500;
+      white-space: nowrap;
+      padding: 4px 8px;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+      z-index: 9999;
+    }
+
+    .tool-btn:hover::after {
+      opacity: 1;
+    }
+
+    /* Indicador de herramienta activa */
+    #status-bar {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.7);
+    }
+
+    #tool-status {
+      padding: 4px 10px;
+      border-radius: 20px;
+      border: 1px solid transparent;
+      font-weight: 500;
+      transition: all var(--transition);
+      color: rgba(255, 255, 255, 0.7);
+    }
+
+    #tool-status.active-identify {
+      background: rgba(255, 255, 255, 0.15);
+      border-color: rgba(255, 255, 255, 0.4);
+      color: #ffffff;
+    }
+
+    #tool-status.active-measure {
+      background: rgba(46, 125, 50, 0.25);
+      border-color: #66BB6A;
+      color: #A5D6A7;
+    }
+
+    /* ── CUERPO PRINCIPAL (sidebar + mapa) ─────────────────────── */
+    #main-body {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── SIDEBAR ───────────────────────────────────────────────── */
+    #sidebar {
+      width: var(--sidebar-width);
+      background: #ffffff;
+      border-right: 1px solid #BBDEFB;
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      overflow: hidden;
+      transition: width var(--transition);
+    }
+
+    /* Encabezado del sidebar */
+    #sidebar-header {
+      padding: 16px 16px 12px;
+      border-bottom: 2px solid #1565C0;
+      background: linear-gradient(135deg, #0D47A1, #1565C0);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    #sidebar-header h2 {
+      font-size: 13px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.85);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+
+    #sidebar-header .header-badge {
+      font-size: 10px;
+      font-weight: 600;
+      background: #F57C00;
+      color: #fff;
+      padding: 2px 7px;
+      border-radius: 20px;
+      min-width: 20px;
+      text-align: center;
+    }
+
+    /* Contenido del sidebar con scroll */
+    #sidebar-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* Scrollbar personalizado */
+    #sidebar-content::-webkit-scrollbar {
+      width: 5px;
+    }
+
+    #sidebar-content::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    #sidebar-content::-webkit-scrollbar-thumb {
+      background: #90CAF9;
+      border-radius: 3px;
+    }
+
+    /* ── Sección "Capas activas" ──────────────────────────────── */
+    .sidebar-section-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: #1565C0;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      padding-bottom: 6px;
+      border-bottom: 2px solid #BBDEFB;
+      margin-bottom: 2px;
+    }
+
+    /* Lista de capas activas */
+    #active-layers-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-height: 40px;
+    }
+
+    /* Estado vacío */
+    .empty-state {
+      text-align: center;
+      padding: 16px 8px;
+      color: var(--color-text-muted);
+      font-size: 12px;
+    }
+
+    .empty-state svg {
+      width: 28px;
+      height: 28px;
+      margin: 0 auto 6px;
+      opacity: 0.4;
+      display: block;
+    }
+
+    /* Tarjeta de capa */
+    .layer-card {
+      background: #EBF5FB;
+      border: 1px solid #BBDEFB;
+      border-radius: var(--radius-sm);
+      padding: 10px 10px 10px 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: border-color var(--transition);
+      animation: slideIn 0.2s ease;
+    }
+
+    .layer-card:hover {
+      border-color: #1565C0;
+    }
+
+    @keyframes slideIn {
+      from {
+        opacity: 0;
+        transform: translateY(-6px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* Dot de color de capa */
+    .layer-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* Info de la capa */
+    .layer-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .layer-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: #0D47A1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .layer-url {
+      font-size: 10px;
+      color: #546E7A;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Controles de la capa */
+    .layer-controls {
+      display: flex;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .layer-ctrl-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 4px;
+      border: 1px solid #BBDEFB;
+      background: transparent;
+      color: #546E7A;
+      font-size: 11px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all var(--transition);
+    }
+
+    .layer-ctrl-btn:hover {
+      background: #E3F2FD;
+      color: #0D47A1;
+    }
+
+    .layer-ctrl-btn.remove:hover {
+      border-color: #C62828;
+      color: #C62828;
+      background: rgba(198, 40, 40, 0.10);
+    }
+
+    .layer-ctrl-btn.identify-toggle.selected {
+      border-color: #1565C0;
+      color: #1565C0;
+      background: rgba(21, 101, 192, 0.12);
+    }
+
+    /* ── Formulario "Añadir capa WMS" ─────────────────────────── */
+    #add-wms-form {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .form-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .form-field label {
+      font-size: 11px;
+      font-weight: 500;
+      color: #1565C0;
+    }
+
+    .form-field input,
+    .form-field select {
+      background: #ffffff;
+      border: 1px solid #BBDEFB;
+      border-radius: var(--radius-sm);
+      color: #0D1B2A;
+      font-family: var(--font);
+      font-size: 12px;
+      padding: 8px 10px;
+      outline: none;
+      transition: border-color var(--transition);
+      width: 100%;
+    }
+
+    .form-field input:focus,
+    .form-field select:focus {
+      border-color: #1565C0;
+      box-shadow: 0 0 0 2px rgba(21, 101, 192, 0.18);
+    }
+
+    .form-field input::placeholder {
+      color: #90A4AE;
+    }
+
+    /* Fila de dos columnas */
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 80px;
+      gap: 8px;
+    }
+
+    /* Botón principal */
+    .btn-primary {
+      background: linear-gradient(135deg, #1565C0, #0D47A1);
+      border: none;
+      border-radius: var(--radius-sm);
+      color: #fff;
+      font-family: var(--font);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 9px 14px;
+      cursor: pointer;
+      transition: all var(--transition);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.12);
+      transform: translateY(-1px);
+    }
+
+    .btn-primary:active {
+      transform: translateY(0);
+      filter: brightness(0.95);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    /* Botón secundario (GetCapabilities) */
+    .btn-secondary {
+      background: transparent;
+      border: 1px solid #BBDEFB;
+      border-radius: var(--radius-sm);
+      color: #1565C0;
+      font-family: var(--font);
+      font-size: 11px;
+      font-weight: 500;
+      padding: 7px 12px;
+      cursor: pointer;
+      transition: all var(--transition);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      width: 100%;
+    }
+
+    .btn-secondary:hover {
+      border-color: #1565C0;
+      color: #0D47A1;
+      background: #E3F2FD;
+    }
+
+    /* Mensaje de estado del formulario */
+    #form-message {
+      font-size: 11px;
+      padding: 6px 10px;
+      border-radius: 4px;
+      display: none;
+    }
+
+    #form-message.success {
+      background: rgba(34, 197, 94, 0.1);
+      border: 1px solid var(--color-success);
+      color: var(--color-success);
+      display: block;
+    }
+
+    #form-message.error {
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid var(--color-danger);
+      color: var(--color-danger);
+      display: block;
+    }
+
+    /* ── ÁREA DEL MAPA ─────────────────────────────────────────── */
+    #map-container {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+    }
+
+    /* ── PANEL DE INFORMACIÓN (GetFeatureInfo) ─────────────────── */
+    #info-panel {
+      position: absolute;
+      bottom: 20px;
+      right: 20px;
+      width: 320px;
+      max-height: 280px;
+      background: rgba(255, 255, 255, 0.97);
+      backdrop-filter: blur(12px);
+      border: 1px solid #BBDEFB;
+      border-top: 3px solid #1565C0;
+      border-radius: var(--radius);
+      box-shadow: 0 4px 24px rgba(13, 71, 161, 0.18);
+      z-index: 800;
+      overflow: hidden;
+      display: none;
+      flex-direction: column;
+      animation: panelIn 0.22s ease;
+    }
+
+    @keyframes panelIn {
+      from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.97);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    #info-panel.visible {
+      display: flex;
+    }
+
+    #info-panel-header {
+      padding: 10px 12px;
+      border-bottom: 1px solid #BBDEFB;
+      background: #EBF5FB;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    #info-panel-header h3 {
+      font-size: 12px;
+      font-weight: 600;
+      color: #1565C0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    #info-panel-close {
+      width: 20px;
+      height: 20px;
+      border: none;
+      background: transparent;
+      color: #546E7A;
+      cursor: pointer;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 3px;
+      transition: all var(--transition);
+    }
+
+    #info-panel-close:hover {
+      background: #BBDEFB;
+      color: #0D47A1;
+    }
+
+    #info-panel-body {
+      padding: 10px 12px;
+      overflow-y: auto;
+      font-size: 12px;
+      line-height: 1.6;
+      color: #0D1B2A;
+    }
+
+    #info-panel-body::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    #info-panel-body::-webkit-scrollbar-thumb {
+      background: #90CAF9;
+      border-radius: 2px;
+    }
+
+    /* Atributos en tabla */
+    .info-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11px;
+    }
+
+    .info-table tr:not(:last-child) td {
+      border-bottom: 1px solid #BBDEFB;
+    }
+
+    .info-table td {
+      padding: 5px 4px;
+      vertical-align: top;
+    }
+
+    .info-table td:first-child {
+      font-weight: 600;
+      color: #1565C0;
+      width: 40%;
+      padding-right: 8px;
+    }
+
+    /* ── PANEL DE MEDICIÓN ─────────────────────────────────────── */
+    #measure-panel {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      background: rgba(255, 255, 255, 0.97);
+      backdrop-filter: blur(12px);
+      border: 1px solid #A5D6A7;
+      border-top: 3px solid #2E7D32;
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      z-index: 800;
+      display: none;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 180px;
+      box-shadow: 0 4px 20px rgba(46, 125, 50, 0.15);
+      animation: panelIn 0.22s ease;
+    }
+
+    #measure-panel.visible {
+      display: flex;
+    }
+
+    #measure-panel h4 {
+      font-size: 11px;
+      font-weight: 600;
+      color: #2E7D32;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+    }
+
+    #measure-distance {
+      font-size: 22px;
+      font-weight: 700;
+      color: #0D1B2A;
+      font-feature-settings: 'tnum';
+    }
+
+    #measure-unit {
+      font-size: 13px;
+      font-weight: 400;
+      color: #546E7A;
+    }
+
+    #measure-hint {
+      font-size: 10px;
+      color: #546E7A;
+      margin-top: 2px;
+    }
+
+    /* ── COORDENADAS (barra inferior del mapa) ─────────────────── */
+    #coord-bar {
+      position: absolute;
+      bottom: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(13, 71, 161, 0.88);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 20px;
+      padding: 4px 14px;
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.85);
+      font-feature-settings: 'tnum';
+      z-index: 800;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    /* ── Indicador de carga ────────────────────────────────────── */
+    #loading-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(13, 71, 161, 0.55);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 900;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    #loading-overlay.visible {
+      display: flex;
+    }
+
+    .spinner {
+      width: 36px;
+      height: 36px;
+      border: 3px solid rgba(255, 255, 255, 0.3);
+      border-top-color: #ffffff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    #loading-text {
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.9);
+    }
+
+    /* ── Leaflet overrides ─────────────────────────────────────── */
+    .leaflet-control-attribution {
+      background: rgba(255, 255, 255, 0.9) !important;
+      color: #546E7A !important;
+      font-size: 10px !important;
+    }
+
+    .leaflet-control-attribution a {
+      color: #1565C0 !important;
+    }
+
+    .leaflet-popup-content-wrapper {
+      background: #ffffff !important;
+      color: #0D1B2A !important;
+      border: 1px solid #BBDEFB !important;
+      border-top: 2px solid #1565C0 !important;
+      border-radius: var(--radius) !important;
+      box-shadow: 0 4px 20px rgba(13, 71, 161, 0.15) !important;
+    }
+
+    .leaflet-popup-tip {
+      background: #ffffff !important;
+    }
+
+    /* ── Cursor personalizado según herramienta ────────────────── */
+    #map.cursor-identify {
+      cursor: crosshair;
+    }
+
+    #map.cursor-measure {
+      cursor: cell;
+    }
+
+    /* ══════════════════════════════════════════════════════════════
+       SISTEMA DE PESTAÑAS DEL SIDEBAR
+    ══════════════════════════════════════════════════════════════ */
+    #sidebar-tabs {
+      display: flex;
+      border-bottom: 2px solid #1565C0;
+      background: linear-gradient(135deg, #0D47A1, #1565C0);
+      flex-shrink: 0;
+    }
+
+    .sidebar-tab {
+      flex: 1;
+      padding: 10px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.6);
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      transition: all 0.2s ease;
+      border-bottom: 3px solid transparent;
+      margin-bottom: -2px;
+    }
+
+    .sidebar-tab:hover {
+      color: rgba(255, 255, 255, 0.9);
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .sidebar-tab.active {
+      color: #fff;
+      border-bottom-color: #F57C00;
+      background: rgba(245, 124, 0, 0.12);
+    }
+
+    .tab-panel {
+      display: none;
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .tab-panel.active {
+      display: flex;
+    }
+
+    .tab-panel::-webkit-scrollbar {
+      width: 5px;
+    }
+
+    .tab-panel::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .tab-panel::-webkit-scrollbar-thumb {
+      background: #90CAF9;
+      border-radius: 3px;
+    }
+
+    /* ══════════════════════════════════════════════════════════════
+       CAPAS BASE SHAPEFILE
+    ══════════════════════════════════════════════════════════════ */
+    .capas-base-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .capa-base-item {
+      background: #EBF5FB;
+      border: 1px solid #BBDEFB;
+      border-radius: 7px;
+      padding: 9px 10px;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      animation: slideIn 0.25s ease;
+    }
+
+    .capa-base-item:hover {
+      border-color: #1565C0;
+      box-shadow: 0 2px 8px rgba(21, 101, 192, 0.10);
+    }
+
+    .capa-base-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .capa-base-checkbox {
+      width: 16px;
+      height: 16px;
+      accent-color: #1565C0;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .capa-base-icon {
+      font-size: 14px;
+      flex-shrink: 0;
+    }
+
+    .capa-base-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .capa-base-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: #0D47A1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .capa-base-type {
+      font-size: 10px;
+      color: #546E7A;
+      margin-top: 1px;
+    }
+
+    .capa-base-status {
+      font-size: 10px;
+      color: #546E7A;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #90A4AE;
+      flex-shrink: 0;
+      transition: background 0.3s;
+    }
+
+    .status-dot.loading {
+      background: #F57C00;
+      animation: pulse 1s infinite;
+    }
+
+    .status-dot.loaded {
+      background: #2E7D32;
+    }
+
+    .status-dot.error {
+      background: #C62828;
+    }
+
+    @keyframes pulse {
+
+      0%,
+      100% {
+        opacity: 1;
+      }
+
+      50% {
+        opacity: 0.3;
+      }
+    }
+
+    /* Botones de descarga */
+    .capa-base-downloads {
+      display: flex;
+      gap: 4px;
+      margin-top: 7px;
+      padding-top: 7px;
+      border-top: 1px solid #BBDEFB;
+    }
+
+    .btn-download {
+      flex: 1;
+      padding: 4px 2px;
+      font-size: 10px;
+      font-weight: 600;
+      border-radius: 4px;
+      border: 1px solid;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      transition: all 0.18s ease;
+      font-family: var(--font);
+      white-space: nowrap;
+    }
+
+    .btn-download.shp {
+      background: rgba(21, 101, 192, 0.07);
+      border-color: #90CAF9;
+      color: #1565C0;
+    }
+
+    .btn-download.shp:hover {
+      background: #1565C0;
+      color: #fff;
+      border-color: #1565C0;
+    }
+
+    .btn-download.json {
+      background: rgba(245, 124, 0, 0.07);
+      border-color: #FFB74D;
+      color: #E65100;
+    }
+
+    .btn-download.json:hover {
+      background: #F57C00;
+      color: #fff;
+      border-color: #F57C00;
+    }
+
+    .btn-download.gpkg {
+      background: rgba(46, 125, 50, 0.07);
+      border-color: #A5D6A7;
+      color: #2E7D32;
+    }
+
+    .btn-download.gpkg:hover {
+      background: #2E7D32;
+      color: #fff;
+      border-color: #2E7D32;
+    }
+
+    .btn-download:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+      transform: none !important;
+    }
+
+    /* Nota informativa */
+    .capas-base-note {
+      font-size: 10px;
+      color: #546E7A;
+      background: #F3F8FF;
+      border: 1px solid #BBDEFB;
+      border-radius: 5px;
+      padding: 6px 8px;
+      line-height: 1.5;
+    }
+
+    /* ══════════════════════════════════════════════════════════════
+       PANEL GEOSERVER WMS — Estilos
+    ══════════════════════════════════════════════════════════════ */
+
+    /* Contenedor con loading overlay relativo */
+    #panel-geoserver {
+      position: relative;
+    }
+
+    /* Overlay de carga del panel GeoServer */
+    #gs-loading {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 24px 16px;
+      text-align: center;
+    }
+
+    #gs-loading .gs-spinner {
+      width: 28px;
+      height: 28px;
+      border: 3px solid #BBDEFB;
+      border-top-color: #1565C0;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    #gs-loading-text {
+      font-size: 12px;
+      color: #546E7A;
+    }
+
+    /* Botón de recarga (refresh) */
+    #gs-refresh-btn {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #1565C0;
+      background: #EBF5FB;
+      border: 1px solid #BBDEFB;
+      border-radius: 5px;
+      padding: 6px 12px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      width: 100%;
+      justify-content: center;
+    }
+
+    #gs-refresh-btn:hover {
+      background: #1565C0;
+      color: #fff;
+      border-color: #1565C0;
+    }
+
+    #gs-refresh-btn:active {
+      transform: scale(0.97);
+    }
+
+    #gs-refresh-btn .gs-spin-icon {
+      display: inline-block;
+      transition: transform 0.5s ease;
+    }
+
+    #gs-refresh-btn:hover .gs-spin-icon {
+      transform: rotate(180deg);
+    }
+
+    /* Mensaje de estado del panel */
+    .gs-message {
+      display: none;
+      font-size: 11px;
+      padding: 7px 10px;
+      border-radius: 5px;
+      line-height: 1.5;
+    }
+
+    .gs-message-error {
+      background: rgba(198, 40, 40, 0.08);
+      border: 1px solid #EF9A9A;
+      color: #C62828;
+    }
+
+    .gs-message-warning {
+      background: rgba(245, 124, 0, 0.08);
+      border: 1px solid #FFCC80;
+      color: #E65100;
+    }
+
+    .gs-message-info {
+      background: rgba(21, 101, 192, 0.08);
+      border: 1px solid #90CAF9;
+      color: #1565C0;
+    }
+
+    /* Lista de capas GeoServer */
+    #gs-layers-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    /* Encabezado de grupo geométrico */
+    .gs-group-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px;
+      margin-top: 4px;
+      background: linear-gradient(90deg, #EBF5FB, #F8FBFF);
+      border-left: 3px solid #1565C0;
+      border-radius: 0 4px 4px 0;
+      font-size: 10px;
+      font-weight: 700;
+      color: #0D47A1;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+    }
+
+    .gs-group-count {
+      background: #1565C0;
+      color: #fff;
+      border-radius: 10px;
+      padding: 1px 7px;
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    /* Tarjeta de capa GeoServer */
+    .gs-layer-card {
+      background: #ffffff;
+      border: 1px solid #BBDEFB;
+      border-radius: 6px;
+      padding: 8px 10px;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      animation: slideIn 0.2s ease;
+    }
+
+    .gs-layer-card:hover {
+      border-color: #1565C0;
+      box-shadow: 0 2px 8px rgba(21, 101, 192, 0.10);
+    }
+
+    .gs-layer-card.gs-layer-disabled {
+      background: #F5F5F5;
+      border-color: #E0E0E0;
+      opacity: 0.75;
+    }
+
+    .gs-layer-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .gs-geom-icon {
+      font-size: 12px;
+      flex-shrink: 0;
+      width: 18px;
+      text-align: center;
+    }
+
+    .gs-layer-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .gs-layer-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: #0D47A1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .gs-layer-name {
+      font-size: 10px;
+      color: #546E7A;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-family: monospace;
+    }
+
+    .gs-layer-actions {
+      display: flex;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    /* Botones de acción de capa */
+    .gs-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 5px;
+      border: 1px solid #BBDEFB;
+      background: transparent;
+      color: #546E7A;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.18s ease;
+      flex-shrink: 0;
+    }
+
+    .gs-btn:hover {
+      background: #E3F2FD;
+      color: #0D47A1;
+      border-color: #1565C0;
+    }
+
+    .gs-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    .gs-btn-toggle.gs-active {
+      background: rgba(21, 101, 192, 0.12);
+      border-color: #1565C0;
+      color: #1565C0;
+    }
+
+    .gs-btn-download:hover {
+      background: rgba(46, 125, 50, 0.10);
+      border-color: #2E7D32;
+      color: #2E7D32;
+    }
+
+    /* Hint de capa deshabilitada */
+    .gs-layer-hint {
+      font-size: 10px;
+      color: #9E9E9E;
+      margin-top: 4px;
+      padding-top: 4px;
+      border-top: 1px solid #F0F0F0;
+      font-style: italic;
+    }
+
+    /* Estado vacío */
+    .gs-empty-state {
+      text-align: center;
+      padding: 20px 8px;
+      color: #546E7A;
+      font-size: 12px;
+    }
+
+    /* Badge de capas GeoServer */
+    #gs-layer-badge {
+      background: #1565C0;
+      color: #fff;
+      border-radius: 10px;
+      padding: 1px 7px;
+      font-size: 10px;
+      font-weight: 700;
+      margin-left: 4px;
+    }
+
+    /* Nota info GeoServer */
+    .gs-info-note {
+      font-size: 10px;
+      color: #546E7A;
+      background: #F3F8FF;
+      border: 1px solid #BBDEFB;
+      border-radius: 5px;
+      padding: 6px 8px;
+      line-height: 1.5;
+    }
+
+    /* Link al admin */
+    .gs-admin-link {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 500;
+      color: #1565C0;
+      text-decoration: none;
+      padding: 7px 12px;
+      border: 1px solid #BBDEFB;
+      border-radius: 5px;
+      background: #EBF5FB;
+      transition: all 0.2s ease;
+    }
+
+    .gs-admin-link:hover {
+      background: #1565C0;
+      color: #fff;
+      border-color: #1565C0;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="app">
+
+    <!-- ═══════════════════════════════════════════════════════════
+       BARRA SUPERIOR (NAVBAR)
+  ═══════════════════════════════════════════════════════════ -->
+    <nav id="navbar" role="banner">
+
+      <!-- Marca / Logo -->
+      <div id="navbar-brand">
+        <img class="brand-logo" src="logo/logo_ine.png" alt="Logo INE Guatemala" />
+        <h1>Geoportal INE</h1>
+      </div>
+
+      <div class="nav-divider" aria-hidden="true"></div>
+
+      <!-- Grupo 1: Zoom -->
+      <div class="tool-group" role="group" aria-label="Herramientas de zoom">
+        <button id="btn-zoom-in" class="tool-btn" data-tooltip="Acercar (Zoom In)" aria-label="Acercar mapa"
+          title="Acercar">
+          <!-- Icono + -->
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round">
+            <line x1="7" y1="2" x2="7" y2="12" />
+            <line x1="2" y1="7" x2="12" y2="7" />
+          </svg>
+        </button>
+
+        <button id="btn-zoom-out" class="tool-btn" data-tooltip="Alejar (Zoom Out)" aria-label="Alejar mapa"
+          title="Alejar">
+          <!-- Icono - -->
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round">
+            <line x1="2" y1="7" x2="12" y2="7" />
+          </svg>
+        </button>
+
+        <button id="btn-center" class="tool-btn" data-tooltip="Centrar mapa" aria-label="Centrar mapa a vista inicial"
+          title="Centrar">
+          <!-- Icono crosshair / home -->
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="7" cy="7" r="2.5" />
+            <line x1="7" y1="1" x2="7" y2="4.2" />
+            <line x1="7" y1="9.8" x2="7" y2="13" />
+            <line x1="1" y1="7" x2="4.2" y2="7" />
+            <line x1="9.8" y1="7" x2="13" y2="7" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="nav-divider" aria-hidden="true"></div>
+
+      <!-- Grupo 2: Herramientas analíticas -->
+      <div class="tool-group" role="group" aria-label="Herramientas de análisis">
+        <button id="btn-identify" class="tool-btn" data-tooltip="Identificar capa (GetFeatureInfo)"
+          aria-label="Activar herramienta de identificación" aria-pressed="false" title="Identificar">
+          <!-- Icono info/cursor -->
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="7" cy="7" r="5.5" />
+            <line x1="7" y1="6" x2="7" y2="10" />
+            <circle cx="7" cy="4" r="0.6" fill="currentColor" stroke="none" />
+          </svg>
+        </button>
+
+        <button id="btn-measure" class="tool-btn" data-tooltip="Medir distancia"
+          aria-label="Activar herramienta de medición" aria-pressed="false" title="Medir">
+          <!-- Icono regla -->
+          <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round">
+            <rect x="1.5" y="5" width="12" height="5" rx="1" />
+            <line x1="4" y1="5" x2="4" y2="7.5" />
+            <line x1="6.5" y1="5" x2="6.5" y2="6.5" />
+            <line x1="9" y1="5" x2="9" y2="7.5" />
+            <line x1="11.5" y1="5" x2="11.5" y2="6.5" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Barra de estado -->
+      <div id="status-bar" aria-live="polite">
+        <span id="tool-status">Listo</span>
+      </div>
+
+    </nav><!-- /navbar -->
+
+
+    <!-- ═══════════════════════════════════════════════════════════
+       CUERPO PRINCIPAL
+  ═══════════════════════════════════════════════════════════ -->
+    <div id="main-body">
+
+      <!-- ─────────────────────────────────────────────────────────
+         PANEL LATERAL (SIDEBAR)
+    ───────────────────────────────────────────────────────── -->
+      <aside id="sidebar" aria-label="Panel de capas">
+
+        <!-- Encabezado -->
+        <div id="sidebar-header">
+          <h2>Capas de Información</h2>
+          <span id="layer-count-badge" class="header-badge">0</span>
+        </div>
+
+        <!-- ── SISTEMA DE PESTAÑAS ── -->
+        <div id="sidebar-tabs" role="tablist">
+          <button class="sidebar-tab active" id="tab-geoserver" role="tab" aria-controls="panel-geoserver"
+            aria-selected="true">GeoServer</button>
+          <button class="sidebar-tab" id="tab-wms" role="tab" aria-controls="panel-wms" aria-selected="false">WMS
+            Manual</button>
+          <button class="sidebar-tab" id="tab-capas-base" role="tab" aria-controls="panel-capas-base"
+            aria-selected="false">Capas Base</button>
+          <button class="sidebar-tab" id="tab-basemap" role="tab" aria-controls="panel-basemap"
+            aria-selected="false">Mapa Base</button>
+        </div>
+
+        <!-- ══ PANEL: GeoServer WMS (NUEVO — capas desde GetCapabilities) ══ -->
+        <div id="panel-geoserver" class="tab-panel active" role="tabpanel" aria-labelledby="tab-geoserver">
+
+          <p class="sidebar-section-title">Capas GeoServer INE</p>
+
+          <!-- Info y link al admin -->
+          <p class="gs-info-note">
+            📡 Capas publicadas desde <strong>GeoServer</strong>.
+            El administrador define cuáles son visibles.
+          </p>
+
+          <a href="admin/" target="_blank" class="gs-admin-link" title="Abrir panel de administración">
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8"
+              stroke-linecap="round">
+              <path d="M5 2H2a1 1 0 00-1 1v7a1 1 0 001 1h7a1 1 0 001-1V7" />
+              <path d="M8 1h3m0 0v3m0-3L5.5 6.5" />
+            </svg>
+            Panel de Administración
+          </a>
+
+          <!-- Botón de recarga -->
+          <button id="gs-refresh-btn" title="Volver a consultar GetCapabilities">
+            <span class="gs-spin-icon">
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round">
+                <path d="M10.5 6a4.5 4.5 0 11-1.1-2.9" />
+                <polyline points="10.5,1.5 10.5,4 8,4" />
+              </svg>
+            </span>
+            Actualizar capas
+          </button>
+
+          <!-- Mensaje de estado -->
+          <p id="gs-message" class="gs-message"></p>
+
+          <!-- Loading overlay -->
+          <div id="gs-loading">
+            <div class="gs-spinner"></div>
+            <span id="gs-loading-text">Conectando con GeoServer...</span>
+          </div>
+
+          <!-- Lista de capas clasificadas -->
+          <div id="gs-layers-list" role="list" aria-label="Capas GeoServer" aria-live="polite">
+            <!-- Se rellena dinámicamente por geoportal.js -->
+          </div>
+
+          <!-- Badge de capas habilitadas -->
+          <div style="text-align:center; margin-top:6px; font-size:10px; color:#546E7A;">
+            Capas habilitadas: <span id="gs-layer-badge">0</span>
+          </div>
+
+        </div><!-- /panel-geoserver -->
+
+        <!-- ══ PANEL: Capas WMS (manual) ══ -->
+        <div id="panel-wms" class="tab-panel" role="tabpanel" aria-labelledby="tab-wms">
+
+          <!-- ── SECCIÓN: Capas activas ──── -->
+          <section aria-label="Capas activas">
+            <p class="sidebar-section-title">Capas activas</p>
+            <div id="active-layers-list" role="list" aria-live="polite">
+              <!-- Estado vacío inicial -->
+              <div class="empty-state" id="empty-layers-msg">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+                  <rect x="2" y="3" width="20" height="14" rx="2" />
+                  <line x1="8" y1="21" x2="16" y2="21" />
+                  <line x1="12" y1="17" x2="12" y2="21" />
+                </svg>
+                Sin capas WMS añadidas
+              </div>
+            </div>
+          </section>
+
+          <!-- ── SECCIÓN: Añadir capa WMS ── -->
+          <section aria-label="Añadir capa WMS">
+            <p class="sidebar-section-title">Añadir capa WMS</p>
+
+            <form id="add-wms-form" novalidate>
+
+              <!-- URL del servicio WMS -->
+              <div class="form-field">
+                <label for="wms-url">URL del servicio WMS</label>
+                <input type="url" id="wms-url" name="wms-url" placeholder="https://servidor.ejemplo.com/wms"
+                  autocomplete="off" spellcheck="false" />
+              </div>
+
+              <!-- Botón para obtener capas disponibles -->
+              <button type="button" id="btn-get-capabilities" class="btn-secondary">
+                <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" stroke-width="1.8"
+                  stroke-linecap="round">
+                  <circle cx="5.5" cy="5.5" r="4" />
+                  <line x1="5.5" y1="3" x2="5.5" y2="5.5" />
+                  <line x1="5.5" y1="5.5" x2="7.5" y2="5.5" />
+                </svg>
+                Obtener capas disponibles
+              </button>
+
+              <!-- Selector de capa (o entrada manual) -->
+              <div class="form-field">
+                <label for="wms-layer">Nombre de capa</label>
+                <input type="text" id="wms-layer" name="wms-layer" placeholder="Ej: topp:states  ó  nombre:capa"
+                  autocomplete="off" spellcheck="false" />
+              </div>
+
+              <!-- Selector de capa (visible al obtener capabilities) -->
+              <div class="form-field" id="layer-select-container" style="display:none;">
+                <label for="wms-layer-select">Seleccionar de la lista</label>
+                <select id="wms-layer-select">
+                  <option value="">-- Selecciona una capa --</option>
+                </select>
+              </div>
+
+              <!-- Fila: nombre visual + opacidad -->
+              <div class="form-row">
+                <div class="form-field">
+                  <label for="wms-display-name">Nombre en panel</label>
+                  <input type="text" id="wms-display-name" name="wms-display-name" placeholder="Mi capa"
+                    autocomplete="off" />
+                </div>
+                <div class="form-field">
+                  <label for="wms-opacity">Opacidad</label>
+                  <input type="number" id="wms-opacity" name="wms-opacity" value="1" min="0.1" max="1" step="0.1" />
+                </div>
+              </div>
+
+              <!-- Formato de imagen WMS -->
+              <div class="form-field">
+                <label for="wms-format">Formato de imagen</label>
+                <select id="wms-format">
+                  <option value="image/png" selected>image/png (transparencia)</option>
+                  <option value="image/jpeg">image/jpeg (más rápido)</option>
+                  <option value="image/gif">image/gif</option>
+                </select>
+              </div>
+
+              <!-- Mensaje de estado del formulario -->
+              <p id="form-message" role="alert"></p>
+
+              <!-- Botón de añadir -->
+              <button type="submit" class="btn-primary" id="btn-add-layer">
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round">
+                  <line x1="6" y1="1" x2="6" y2="11" />
+                  <line x1="1" y1="6" x2="11" y2="6" />
+                </svg>
+                Añadir capa al mapa
+              </button>
+
+            </form>
+          </section>
+
+        </div><!-- /panel-wms -->
+
+        <!-- ══ PANEL: Capas Base (Shapefiles) ══ -->
+        <div id="panel-capas-base" class="tab-panel" role="tabpanel" aria-labelledby="tab-capas-base">
+
+          <p class="sidebar-section-title">Capas Base Geográficas</p>
+
+          <p class="capas-base-note">
+            📌 Capas en proyección <strong>UTM Zona 16N</strong> (EPSG:32616).
+            Se reprojectan automáticamente a WGS84 para visualización.
+            Activa el checkbox para mostrar/ocultar cada capa en el mapa.
+          </p>
+
+          <div class="capas-base-list" id="capas-base-list">
+            <!-- Se generan dinámicamente por JS -->
+          </div>
+
+        </div><!-- /panel-capas-base -->
+
+        <!-- ══ PANEL: Mapa Base ══ -->
+        <div id="panel-basemap" class="tab-panel" role="tabpanel" aria-labelledby="tab-basemap">
+
+          <p class="sidebar-section-title">Mapa base</p>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <label
+              style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:var(--color-text-muted);">
+              <input type="radio" name="basemap" value="osm" checked style="accent-color:var(--color-accent);">
+              🗺️ OpenStreetMap
+            </label>
+            <label
+              style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:var(--color-text-muted);">
+              <input type="radio" name="basemap" value="satellite" style="accent-color:var(--color-accent);">
+              🛰️ Satélite (Esri)
+            </label>
+            <label
+              style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:var(--color-text-muted);">
+              <input type="radio" name="basemap" value="dark" style="accent-color:var(--color-accent);">
+              🌑 Oscuro (CartoDB)
+            </label>
+            <label
+              style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:var(--color-text-muted);">
+              <input type="radio" name="basemap" value="topo" style="accent-color:var(--color-accent);">
+              🏔️ Topográfico (Esri)
+            </label>
+          </div>
+
+        </div><!-- /panel-basemap -->
+
+      </aside><!-- /sidebar -->
+
+
+      <!-- ─────────────────────────────────────────────────────────
+         ÁREA DEL MAPA
+    ───────────────────────────────────────────────────────── -->
+      <div id="map-container">
+
+        <!-- Mapa Leaflet -->
+        <div id="map" role="application" aria-label="Mapa interactivo"></div>
+
+        <!-- Barra de coordenadas -->
+        <div id="coord-bar" aria-live="polite" aria-atomic="true">
+          Lat: — | Lng: — | Zoom: —
+        </div>
+
+        <!-- Panel de información (GetFeatureInfo) -->
+        <div id="info-panel" role="complementary" aria-label="Información de la capa">
+          <div id="info-panel-header">
+            <h3>
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="6" cy="6" r="4.5" />
+                <line x1="6" y1="5" x2="6" y2="9" />
+                <circle cx="6" cy="3.5" r="0.5" fill="currentColor" stroke="none" />
+              </svg>
+              Información de la capa
+            </h3>
+            <button id="info-panel-close" aria-label="Cerrar panel de información">✕</button>
+          </div>
+          <div id="info-panel-body">
+            <p style="color:var(--color-text-muted);font-size:12px;">Haz clic en el mapa para identificar un elemento...
+            </p>
+          </div>
+        </div>
+
+        <!-- Panel de medición -->
+        <div id="measure-panel" role="status" aria-live="polite" aria-label="Distancia medida">
+          <h4>📏 Midiendo distancia</h4>
+          <div>
+            <span id="measure-distance">0.00</span>
+            <span id="measure-unit"> m</span>
+          </div>
+          <p id="measure-hint">Clic → añadir punto | Doble clic → finalizar</p>
+        </div>
+
+        <!-- Overlay de carga -->
+        <div id="loading-overlay" role="status" aria-live="polite">
+          <div class="spinner"></div>
+          <p id="loading-text">Cargando...</p>
+        </div>
+
+      </div><!-- /map-container -->
+
+    </div><!-- /main-body -->
+  </div><!-- /app -->
+
+
+  <!-- ═══════════════════════════════════════════════════════════════
+     DEPENDENCIAS JS (CDN)
+═══════════════════════════════════════════════════════════════ -->
+  <!-- Leaflet.js -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Configuración GeoServer + utilidades de persistencia -->
+  <script src="js/config.js"></script>
+  <!-- Módulo WMS GeoServer: GetCapabilities, clasificación, toggle, descarga -->
+  <script src="js/geoportal.js"></script>
+
+
+  <!-- ═══════════════════════════════════════════════════════════════
+     APLICACIÓN PRINCIPAL
+═══════════════════════════════════════════════════════════════ -->
+  <script>
+    /* ============================================================
+       GEOPORTAL INTERACTIVO — Lógica principal
+       Autor: Generado con IA (Antigravity / Claude)
+       Descripción: SFA (Single File Application) con Leaflet.js
+                    para visualización de capas WMS, herramientas
+                    de identificación y medición de distancias.
+    ============================================================ */
+
+    'use strict';
+
+    /* ──────────────────────────────────────────────────────────────
+       1. CONFIGURACIÓN INICIAL
+    ────────────────────────────────────────────────────────────── */
+    const CONFIG = {
+      /* Coordenadas iniciales del mapa (Guatemala como ejemplo,
+         ajusta a las coordenadas de tu país) */
+      initialCenter: [15.5, -90.25],
+      initialZoom: 7,
+      minZoom: 2,
+      maxZoom: 19,
+    };
+
+    /* Paleta de colores para diferenciar capas WMS en el sidebar */
+    const LAYER_COLORS = [
+      '#3b82f6', '#22c55e', '#f59e0b', '#ef4444',
+      '#8b5cf6', '#06b6d4', '#ec4899', '#14b8a6',
+    ];
+
+    /* ──────────────────────────────────────────────────────────────
+       2. ESTADO DE LA APLICACIÓN
+    ────────────────────────────────────────────────────────────── */
+    const state = {
+      activeTool: null,       // 'identify' | 'measure' | null
+      wmsLayers: [],         // Array de objetos de capas WMS activas
+      measurePoints: [],       // Array de puntos [lat, lng] de la medición
+      measurePolyline: null,   // Polyline de Leaflet en el mapa
+      measureTempLine: null,   // Línea temporal (cursor → último punto)
+      identifyTargetLayer: null, // Capa WMS seleccionada para identificar
+      colorIndex: 0,           // Índice de color para la siguiente capa
+    };
+
+    /* ──────────────────────────────────────────────────────────────
+       3. CAPAS BASE (Tile Layers)
+    ────────────────────────────────────────────────────────────── */
+    const BASEMAPS = {
+      osm: L.tileLayer(
+        'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+        {
+          maxZoom: 19,
+          attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        }
+      ),
+      satellite: L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        {
+          maxZoom: 19,
+          attribution: '© Esri — Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP, and the GIS User Community',
+        }
+      ),
+      dark: L.tileLayer(
+        'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+        {
+          maxZoom: 19,
+          attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>',
+          subdomains: 'abcd',
+        }
+      ),
+      topo: L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
+        {
+          maxZoom: 19,
+          attribution: '© Esri — Sources: Esri, HERE, Garmin, Intermap, increment P Corp., GEBCO, USGS, FAO, NPS, NRCAN, GeoBase, IGN, Kadaster NL, Ordnance Survey, Esri Japan, METI, Esri China (Hong Kong), and the GIS User Community',
+        }
+      ),
+    };
+
+    /* ──────────────────────────────────────────────────────────────
+       4. INICIALIZACIÓN DEL MAPA
+    ────────────────────────────────────────────────────────────── */
+    const map = L.map('map', {
+      center: CONFIG.initialCenter,
+      zoom: CONFIG.initialZoom,
+      minZoom: CONFIG.minZoom,
+      maxZoom: CONFIG.maxZoom,
+      /* Desactivamos controles nativos de Leaflet porque
+         usaremos nuestra barra de herramientas propia */
+      zoomControl: false,
+      attributionControl: true,
+    });
+
+    /* Añadir capa base por defecto */
+    BASEMAPS.osm.addTo(map);
+
+    /* ──────────────────────────────────────────────────────────────
+       5. REFERENCIAS A ELEMENTOS DEL DOM
+    ────────────────────────────────────────────────────────────── */
+    const DOM = {
+      /* Navbar */
+      btnZoomIn: document.getElementById('btn-zoom-in'),
+      btnZoomOut: document.getElementById('btn-zoom-out'),
+      btnCenter: document.getElementById('btn-center'),
+      btnIdentify: document.getElementById('btn-identify'),
+      btnMeasure: document.getElementById('btn-measure'),
+      toolStatus: document.getElementById('tool-status'),
+
+      /* Sidebar */
+      activeLayersList: document.getElementById('active-layers-list'),
+      emptyLayersMsg: document.getElementById('empty-layers-msg'),
+      layerCountBadge: document.getElementById('layer-count-badge'),
+      wmsUrl: document.getElementById('wms-url'),
+      wmsLayer: document.getElementById('wms-layer'),
+      wmsLayerSelect: document.getElementById('wms-layer-select'),
+      layerSelectCont: document.getElementById('layer-select-container'),
+      wmsDisplayName: document.getElementById('wms-display-name'),
+      wmsOpacity: document.getElementById('wms-opacity'),
+      wmsFormat: document.getElementById('wms-format'),
+      btnGetCaps: document.getElementById('btn-get-capabilities'),
+      btnAddLayer: document.getElementById('btn-add-layer'),
+      formMessage: document.getElementById('form-message'),
+      addWmsForm: document.getElementById('add-wms-form'),
+
+      /* Mapa */
+      mapEl: document.getElementById('map'),
+      coordBar: document.getElementById('coord-bar'),
+
+      /* Paneles */
+      infoPanel: document.getElementById('info-panel'),
+      infoPanelBody: document.getElementById('info-panel-body'),
+      infoPanelClose: document.getElementById('info-panel-close'),
+      measurePanel: document.getElementById('measure-panel'),
+      measureDistance: document.getElementById('measure-distance'),
+      measureUnit: document.getElementById('measure-unit'),
+
+      /* Loading */
+      loadingOverlay: document.getElementById('loading-overlay'),
+      loadingText: document.getElementById('loading-text'),
+    };
+
+    /* ──────────────────────────────────────────────────────────────
+       6. UTILIDADES
+    ────────────────────────────────────────────────────────────── */
+
+    /**
+     * Muestra u oculta el overlay de carga.
+     * @param {boolean} visible - true para mostrar, false para ocultar
+     * @param {string}  [msg]   - Texto del indicador de carga
+     */
+    function setLoading(visible, msg = 'Cargando...') {
+      DOM.loadingText.textContent = msg;
+      DOM.loadingOverlay.classList.toggle('visible', visible);
+    }
+
+    /**
+     * Muestra un mensaje temporal en el formulario.
+     * @param {string}  msg   - Texto del mensaje
+     * @param {'success'|'error'} type - Tipo de alerta
+     */
+    function showFormMessage(msg, type = 'success') {
+      DOM.formMessage.textContent = msg;
+      DOM.formMessage.className = type;
+      clearTimeout(DOM.formMessage._timer);
+      DOM.formMessage._timer = setTimeout(() => {
+        DOM.formMessage.className = '';
+      }, 4000);
+    }
+
+    /**
+     * Actualiza el badge de cantidad de capas en el encabezado del sidebar.
+     */
+    function updateLayerBadge() {
+      DOM.layerCountBadge.textContent = state.wmsLayers.length;
+    }
+
+    /**
+     * Formatea una distancia en metros a la unidad más adecuada.
+     * @param {number} meters - Distancia en metros
+     * @returns {{ value: string, unit: string }}
+     */
+    function formatDistance(meters) {
+      if (meters >= 1000) {
+        return { value: (meters / 1000).toFixed(3), unit: 'km' };
+      }
+      return { value: meters.toFixed(1), unit: 'm' };
+    }
+
+    /**
+     * Obtiene el siguiente color de la paleta de forma cíclica.
+     * @returns {string} Color en formato hex
+     */
+    function nextColor() {
+      const color = LAYER_COLORS[state.colorIndex % LAYER_COLORS.length];
+      state.colorIndex++;
+      return color;
+    }
+
+    /* ──────────────────────────────────────────────────────────────
+       7. HERRAMIENTAS DE ZOOM Y NAVEGACIÓN
+    ────────────────────────────────────────────────────────────── */
+
+    /** Acerca el mapa un nivel */
+    function zoomIn() {
+      map.zoomIn(1);
+    }
+
+    /** Aleja el mapa un nivel */
+    function zoomOut() {
+      map.zoomOut(1);
+    }
+
+    /** Restablece la vista inicial del mapa */
+    function centerMap() {
+      map.setView(CONFIG.initialCenter, CONFIG.initialZoom, {
+        animate: true,
+        duration: 0.8,
+        easeLinearity: 0.3,
+      });
+    }
+
+    /* Eventos de los botones de zoom y centrado */
+    DOM.btnZoomIn.addEventListener('click', zoomIn);
+    DOM.btnZoomOut.addEventListener('click', zoomOut);
+    DOM.btnCenter.addEventListener('click', centerMap);
+
+    /* ──────────────────────────────────────────────────────────────
+       8. GESTIÓN DE HERRAMIENTAS (Identify / Measure)
+    ────────────────────────────────────────────────────────────── */
+
+    /**
+     * Activa o desactiva una herramienta.
+     * Si la herramienta ya está activa, la desactiva.
+     * @param {'identify'|'measure'} tool - Nombre de la herramienta
+     */
+    function toggleTool(tool) {
+      const wasActive = state.activeTool === tool;
+
+      /* Desactivar herramienta anterior */
+      deactivateCurrentTool();
+
+      if (!wasActive) {
+        /* Activar la nueva herramienta */
+        state.activeTool = tool;
+
+        if (tool === 'identify') {
+          DOM.btnIdentify.classList.add('active');
+          DOM.btnIdentify.setAttribute('aria-pressed', 'true');
+          DOM.mapEl.classList.add('cursor-identify');
+          updateToolStatus('🔍 Identificar — haz clic en el mapa', 'active-identify');
+        } else if (tool === 'measure') {
+          DOM.btnMeasure.classList.add('active');
+          DOM.btnMeasure.setAttribute('aria-pressed', 'true');
+          DOM.mapEl.classList.add('cursor-measure');
+          DOM.measurePanel.classList.add('visible');
+          updateToolStatus('📏 Midiendo — haz clic para trazar', 'active-measure');
+        }
+      }
+    }
+
+    /**
+     * Desactiva la herramienta actual y limpia su estado.
+     */
+    function deactivateCurrentTool() {
+      const prev = state.activeTool;
+      state.activeTool = null;
+
+      DOM.btnIdentify.classList.remove('active');
+      DOM.btnIdentify.setAttribute('aria-pressed', 'false');
+      DOM.btnMeasure.classList.remove('active');
+      DOM.btnMeasure.setAttribute('aria-pressed', 'false');
+      DOM.mapEl.classList.remove('cursor-identify', 'cursor-measure');
+
+      if (prev === 'measure') {
+        /* Limpiar herramienta de medición */
+        finalizeMeasure(true);
+        DOM.measurePanel.classList.remove('visible');
+      }
+
+      updateToolStatus('Listo', '');
+    }
+
+    /**
+     * Actualiza el texto del indicador de herramienta activa.
+     * @param {string} text     - Texto a mostrar
+     * @param {string} cssClass - Clase CSS a aplicar
+     */
+    function updateToolStatus(text, cssClass) {
+      DOM.toolStatus.textContent = text;
+      DOM.toolStatus.className = cssClass;
+    }
+
+    /* Eventos de las herramientas */
+    DOM.btnIdentify.addEventListener('click', () => toggleTool('identify'));
+    DOM.btnMeasure.addEventListener('click', () => toggleTool('measure'));
+
+    /* ──────────────────────────────────────────────────────────────
+       9. HERRAMIENTA: IDENTIFICAR CAPA (GetFeatureInfo)
+    ────────────────────────────────────────────────────────────── */
+
+    /**
+     * Realiza una petición WMS GetFeatureInfo para las coordenadas
+     * del clic y muestra el resultado en el panel de información.
+     *
+     * Flujo:
+     *  1. Obtener las coordenadas del clic en píxeles y en lat/lng
+     *  2. Construir la URL GetFeatureInfo con los parámetros del mapa
+     *  3. Realizar la petición (fetch) al servicio WMS
+     *  4. Parsear la respuesta (HTML, GML, o JSON)
+     *  5. Mostrar el resultado en #info-panel
+     *
+     * @param {L.LeafletMouseEvent} e - Evento de clic en el mapa
+     */
+    async function handleIdentify(e) {
+      /* Verificar que hay al menos una capa WMS activa */
+      if (state.wmsLayers.length === 0) {
+        showInfoPanel('<p style="color:var(--color-warning);">⚠️ No hay capas WMS activas. Añade una capa primero.</p>');
+        return;
+      }
+
+      /* Usar la capa marcada para identificar, o la primera disponible */
+      const targetEntry = state.identifyTargetLayer
+        ? state.wmsLayers.find(l => l.id === state.identifyTargetLayer)
+        : state.wmsLayers[0];
+
+      if (!targetEntry) return;
+
+      const { layer: wmsLayer, url, layerName } = targetEntry;
+
+      /* Obtener el bounding box actual del mapa en EPSG:3857 */
+      const bounds = map.getBounds();
+      const size = map.getSize();
+      const crs = L.CRS.EPSG3857;
+
+      const nw = crs.project(bounds.getNorthWest());
+      const se = crs.project(bounds.getSouthEast());
+      const bbox = `${nw.x},${se.y},${se.x},${nw.y}`;
+
+      /* Calcular la posición del clic en píxeles */
+      const containerPoint = map.latLngToContainerPoint(e.latlng);
+      const pixelX = Math.round(containerPoint.x);
+      const pixelY = Math.round(containerPoint.y);
+
+      /* Construir URL GetFeatureInfo */
+      const params = new URLSearchParams({
+        SERVICE: 'WMS',
+        VERSION: '1.1.1',
+        REQUEST: 'GetFeatureInfo',
+        LAYERS: layerName,
+        QUERY_LAYERS: layerName,
+        BBOX: bbox,
+        WIDTH: size.x,
+        HEIGHT: size.y,
+        SRS: 'EPSG:3857',
+        X: pixelX,
+        Y: pixelY,
+        INFO_FORMAT: 'application/json',
+        FEATURE_COUNT: 5,
+      });
+
+      const requestUrl = `${url}?${params.toString()}`;
+
+      showInfoPanel('<div style="display:flex;align-items:center;gap:8px;"><div class="spinner" style="width:16px;height:16px;border-width:2px;"></div> Consultando servicio WMS...</div>');
+      DOM.infoPanel.classList.add('visible');
+
+      try {
+        /* Intentar primero con JSON */
+        let response = await fetch(requestUrl);
+
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+
+        const contentType = response.headers.get('content-type') || '';
+        let htmlContent = '';
+
+        if (contentType.includes('application/json') || contentType.includes('json')) {
+          /* Respuesta JSON (GeoJSON FeatureCollection típicamente) */
+          const data = await response.json();
+          htmlContent = parseGeoJsonFeatures(data);
+        } else if (contentType.includes('text/xml') || contentType.includes('gml')) {
+          /* Respuesta GML/XML */
+          const text = await response.text();
+          htmlContent = parseXmlResponse(text);
+        } else {
+          /* Respuesta HTML u otro formato — mostrar directamente */
+          const text = await response.text();
+          htmlContent = sanitizeHtmlResponse(text);
+        }
+
+        showInfoPanel(htmlContent || '<p style="color:var(--color-text-muted);">Sin atributos para mostrar en este punto.</p>');
+
+      } catch (err) {
+        /* Si JSON falla, intentar con texto/html */
+        try {
+          const fallbackParams = new URLSearchParams({
+            ...Object.fromEntries(params),
+            INFO_FORMAT: 'text/html',
+          });
+          const fallbackUrl = `${url}?${fallbackParams.toString()}`;
+          const res = await fetch(fallbackUrl);
+          const text = await res.text();
+          showInfoPanel(sanitizeHtmlResponse(text));
+        } catch (err2) {
+          showInfoPanel(`
+        <p style="color:var(--color-danger);">
+          ❌ Error al consultar GetFeatureInfo:<br>
+          <small style="color:var(--color-text-muted);">${err.message}</small>
+        </p>
+        <p style="margin-top:8px;font-size:11px;color:var(--color-text-muted);">
+          Verifica que el servidor WMS permita peticiones CORS y soporte GetFeatureInfo.
+        </p>
+      `);
+        }
+      }
+    }
+
+    /**
+     * Parsea una respuesta GeoJSON de GetFeatureInfo y genera HTML.
+     * @param {Object} geojson - FeatureCollection GeoJSON
+     * @returns {string} HTML con los atributos del primer feature
+     */
+    function parseGeoJsonFeatures(geojson) {
+      if (!geojson.features || geojson.features.length === 0) {
+        return '<p style="color:var(--color-text-muted);">Sin elementos en este punto.</p>';
+      }
+
+      let html = '';
+      geojson.features.forEach((feature, idx) => {
+        if (!feature.properties) return;
+
+        html += `<p style="font-size:11px;font-weight:600;color:var(--color-accent);margin-bottom:4px;">
+               Elemento ${idx + 1} de ${geojson.features.length}
+             </p>`;
+        html += '<table class="info-table">';
+        Object.entries(feature.properties).forEach(([key, val]) => {
+          if (val !== null && val !== undefined && val !== '') {
+            html += `<tr><td>${escapeHtml(key)}</td><td>${escapeHtml(String(val))}</td></tr>`;
+          }
+        });
+        html += '</table>';
+        if (idx < geojson.features.length - 1) {
+          html += '<hr style="border-color:var(--color-border);margin:8px 0;">';
+        }
+      });
+
+      return html || '<p style="color:var(--color-text-muted);">Sin atributos disponibles.</p>';
+    }
+
+    /**
+     * Parsea una respuesta XML/GML simple de GetFeatureInfo.
+     * @param {string} xmlText - Texto XML
+     * @returns {string} HTML con los atributos encontrados
+     */
+    function parseXmlResponse(xmlText) {
+      try {
+        const parser = new DOMParser();
+        const xmlDoc = parser.parseFromString(xmlText, 'text/xml');
+        const features = xmlDoc.querySelectorAll('Feature, FIELDS, gml\\:featureMember, featureMember');
+
+        if (features.length === 0) {
+          return `<pre style="font-size:10px;color:var(--color-text-muted);white-space:pre-wrap;word-break:break-all;">${escapeHtml(xmlText.substring(0, 1000))}</pre>`;
+        }
+
+        let html = '<table class="info-table">';
+        features.forEach(feat => {
+          Array.from(feat.attributes).forEach(attr => {
+            html += `<tr><td>${escapeHtml(attr.name)}</td><td>${escapeHtml(attr.value)}</td></tr>`;
+          });
+          Array.from(feat.children).forEach(child => {
+            if (child.textContent.trim()) {
+              html += `<tr><td>${escapeHtml(child.localName)}</td><td>${escapeHtml(child.textContent.trim())}</td></tr>`;
+            }
+          });
+        });
+        html += '</table>';
+        return html;
+      } catch {
+        return `<pre style="font-size:10px;white-space:pre-wrap;word-break:break-all;">${escapeHtml(xmlText.substring(0, 800))}</pre>`;
+      }
+    }
+
+    /**
+     * Limpia y recorta una respuesta HTML para mostrarla de forma segura.
+     * @param {string} html - HTML raw del servidor
+     * @returns {string}
+     */
+    function sanitizeHtmlResponse(html) {
+      /* Extraer solo el texto visible, sin scripts */
+      const div = document.createElement('div');
+      div.innerHTML = html;
+      /* Eliminar scripts y estilos del HTML del servidor */
+      div.querySelectorAll('script, style, link').forEach(el => el.remove());
+
+      const text = div.textContent.trim();
+      if (!text || text.length < 5) {
+        return '<p style="color:var(--color-text-muted);">Sin información en este punto.</p>';
+      }
+
+      return `<p style="font-size:11px;white-space:pre-wrap;word-break:break-word;">${escapeHtml(text.substring(0, 2000))}</p>`;
+    }
+
+    /**
+     * Escapa caracteres especiales HTML para prevenir XSS.
+     * @param {string} str
+     * @returns {string}
+     */
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    /**
+     * Muestra contenido HTML en el panel de información.
+     * @param {string} html
+     */
+    function showInfoPanel(html) {
+      DOM.infoPanelBody.innerHTML = html;
+      DOM.infoPanel.classList.add('visible');
+    }
+
+    /* Cerrar panel de información */
+    DOM.infoPanelClose.addEventListener('click', () => {
+      DOM.infoPanel.classList.remove('visible');
+    });
+
+    /* ──────────────────────────────────────────────────────────────
+       10. HERRAMIENTA: MEDIR DISTANCIA
+    ────────────────────────────────────────────────────────────── */
+
+    /**
+     * Añade un punto a la medición al hacer clic.
+     * @param {L.LeafletMouseEvent} e
+     */
+    function handleMeasureClick(e) {
+      const latlng = e.latlng;
+      state.measurePoints.push(latlng);
+
+      /* Actualizar la polyline visible */
+      if (state.measurePolyline) {
+        map.removeLayer(state.measurePolyline);
+      }
+
+      if (state.measurePoints.length > 1) {
+        state.measurePolyline = L.polyline(state.measurePoints, {
+          color: '#22c55e',
+          weight: 3,
+          opacity: 0.9,
+          dashArray: '8, 4',
+        }).addTo(map);
+      }
+
+      /* Marcador en el punto */
+      L.circleMarker(latlng, {
+        radius: 5,
+        color: '#22c55e',
+        fillColor: '#0d1117',
+        fillOpacity: 1,
+        weight: 2,
+        /* Añadimos a un grupo temporal para limpiar después */
+      }).addTo(map).on('click', () => { }).addTo(state._measureMarkerLayer || map);
+
+      /* Calcular y mostrar distancia total */
+      updateMeasureDisplay();
+    }
+
+    /**
+     * Muestra una línea temporal desde el último punto al cursor.
+     * @param {L.LeafletMouseEvent} e
+     */
+    function handleMeasureMouseMove(e) {
+      if (state.measurePoints.length === 0) return;
+
+      const lastPoint = state.measurePoints[state.measurePoints.length - 1];
+
+      /* Limpiar línea temporal anterior */
+      if (state.measureTempLine) {
+        map.removeLayer(state.measureTempLine);
+      }
+
+      state.measureTempLine = L.polyline([lastPoint, e.latlng], {
+        color: '#22c55e',
+        weight: 2,
+        opacity: 0.5,
+        dashArray: '4, 4',
+      }).addTo(map);
+
+      /* Distancia con punto temporal */
+      const tempDist = calcTotalDistance([...state.measurePoints, e.latlng]);
+      const { value, unit } = formatDistance(tempDist);
+      DOM.measureDistance.textContent = value;
+      DOM.measureUnit.textContent = ' ' + unit;
+    }
+
+    /**
+     * Finaliza la medición al hacer doble clic.
+     * @param {boolean} [cancel=false] - Si true, cancela sin mostrar resultado final
+     */
+    function finalizeMeasure(cancel = false) {
+      /* Limpiar línea temporal */
+      if (state.measureTempLine) {
+        map.removeLayer(state.measureTempLine);
+        state.measureTempLine = null;
+      }
+
+      /* Limpiar marcadores temporales */
+      if (state._measureMarkerLayer) {
+        state._measureMarkerLayer.clearLayers();
+      }
+
+      if (!cancel && state.measurePoints.length > 1) {
+        const total = calcTotalDistance(state.measurePoints);
+        const { value, unit } = formatDistance(total);
+        /* Mostrar resultado final con popup en el último punto */
+        L.popup({ closeButton: true, className: '' })
+          .setLatLng(state.measurePoints[state.measurePoints.length - 1])
+          .setContent(`<b>📏 Distancia total:</b><br><span style="font-size:16px;font-weight:700;">${value} ${unit}</span>`)
+          .openOn(map);
+      }
+
+      /* Limpiar estado */
+      state.measurePoints = [];
+
+      if (state.measurePolyline) {
+        /* Dejar la polyline en el mapa si no se cancela */
+        if (cancel && state.measurePolyline) {
+          map.removeLayer(state.measurePolyline);
+        }
+        state.measurePolyline = null;
+      }
+
+      /* Resetear panel */
+      DOM.measureDistance.textContent = '0.00';
+      DOM.measureUnit.textContent = ' m';
+    }
+
+    /**
+     * Calcula la distancia total de una lista de puntos LatLng.
+     * Usa la fórmula de Haversine a través de Leaflet (distanceTo).
+     * @param {L.LatLng[]} points
+     * @returns {number} Distancia en metros
+     */
+    function calcTotalDistance(points) {
+      let total = 0;
+      for (let i = 1; i < points.length; i++) {
+        total += points[i - 1].distanceTo(points[i]);
+      }
+      return total;
+    }
+
+    /** Actualiza el panel de medición con la distancia acumulada. */
+    function updateMeasureDisplay() {
+      if (state.measurePoints.length < 2) return;
+      const total = calcTotalDistance(state.measurePoints);
+      const { value, unit } = formatDistance(total);
+      DOM.measureDistance.textContent = value;
+      DOM.measureUnit.textContent = ' ' + unit;
+    }
+
+    /* ──────────────────────────────────────────────────────────────
+       11. EVENTOS DEL MAPA (clic, mover, doble clic)
+    ────────────────────────────────────────────────────────────── */
+
+    /**
+     * Manejador de clic en el mapa: despacha según la herramienta activa.
+     */
+    map.on('click', (e) => {
+      switch (state.activeTool) {
+        case 'identify': handleIdentify(e); break;
+        case 'measure': handleMeasureClick(e); break;
+        default: break;
+      }
+    });
+
+    /**
+     * Manejador de movimiento del ratón: línea temporal de medición.
+     */
+    map.on('mousemove', (e) => {
+      if (state.activeTool === 'measure') {
+        handleMeasureMouseMove(e);
+      }
+
+      /* Barra de coordenadas */
+      DOM.coordBar.textContent =
+        `Lat: ${e.latlng.lat.toFixed(6)}  |  Lng: ${e.latlng.lng.toFixed(6)}  |  Zoom: ${map.getZoom()}`;
+    });
+
+    /**
+     * Doble clic: finaliza la medición.
+     * Leaflet dispara 'click' dos veces antes del 'dblclick',
+     * por eso usamos un pequeño retardo para ignorar el último clic.
+     */
+    let _measureDblClickTimer = null;
+    map.on('dblclick', (e) => {
+      if (state.activeTool === 'measure') {
+        /* Eliminar el último punto (añadido por el segundo 'click' del dblclick) */
+        state.measurePoints.pop();
+        finalizeMeasure(false);
+        L.DomEvent.stopPropagation(e);
+      }
+    });
+
+    /* ──────────────────────────────────────────────────────────────
+       12. GESTIÓN DE CAPAS WMS (Sidebar)
+    ────────────────────────────────────────────────────────────── */
+
+    /**
+     * Añade una nueva capa WMS al mapa y al panel lateral.
+     *
+     * @param {string} url         - URL del servicio WMS
+     * @param {string} layerName   - Nombre técnico de la capa (ej: "topp:states")
+     * @param {string} displayName - Nombre para mostrar en el sidebar
+     * @param {number} opacity     - Opacidad (0.1 – 1.0)
+     * @param {string} format      - Formato de imagen WMS
+     */
+    function addWmsLayer(url, layerName, displayName, opacity, format) {
+      const color = nextColor();
+      const id = `layer_${Date.now()}`;
+
+      /* Crear capa WMS de Leaflet */
+      const wmsLayer = L.tileLayer.wms(url, {
+        layers: layerName,
+        format: format,
+        transparent: true,
+        version: '1.1.1',
+        opacity: parseFloat(opacity) || 1,
+        attribution: displayName,
+      });
+
+      wmsLayer.addTo(map);
+
+      /* Guardar en el estado */
+      const entry = { id, layer: wmsLayer, url, layerName, displayName, color };
+      state.wmsLayers.push(entry);
+
+      /* Si es la primera capa, marcarla como target de identificación */
+      if (state.wmsLayers.length === 1) {
+        state.identifyTargetLayer = id;
+      }
+
+      /* Actualizar UI del sidebar */
+      renderLayerCard(entry);
+      updateLayerBadge();
+    }
+
+    /**
+     * Renderiza una tarjeta de capa en el sidebar.
+     * @param {Object} entry - Objeto de capa del estado
+     */
+    function renderLayerCard(entry) {
+      /* Ocultar mensaje de estado vacío */
+      if (DOM.emptyLayersMsg) DOM.emptyLayersMsg.style.display = 'none';
+
+      const card = document.createElement('div');
+      card.className = 'layer-card';
+      card.id = `card-${entry.id}`;
+      card.setAttribute('role', 'listitem');
+
+      card.innerHTML = `
+    <div class="layer-dot" style="background:${entry.color};"></div>
+    <div class="layer-info">
+      <div class="layer-name" title="${escapeHtml(entry.displayName)}">${escapeHtml(entry.displayName)}</div>
+      <div class="layer-url"  title="${escapeHtml(entry.layerName)}">${escapeHtml(entry.layerName)}</div>
+    </div>
+    <div class="layer-controls">
+      <!-- Botón: marcar para identificar -->
+      <button class="layer-ctrl-btn identify-toggle ${state.identifyTargetLayer === entry.id ? 'selected' : ''}"
+              title="Usar para identificar"
+              data-id="${entry.id}"
+              aria-label="Seleccionar para identificar">🎯</button>
+      <!-- Botón: toggle visibilidad -->
+      <button class="layer-ctrl-btn visibility-toggle"
+              title="Mostrar / Ocultar"
+              data-id="${entry.id}"
+              aria-label="Cambiar visibilidad">👁</button>
+      <!-- Botón: eliminar capa -->
+      <button class="layer-ctrl-btn remove"
+              title="Eliminar capa"
+              data-id="${entry.id}"
+              aria-label="Eliminar capa">✕</button>
+    </div>
+  `;
+
+      /* Eventos de la tarjeta */
+      card.querySelector('.identify-toggle').addEventListener('click', () => setIdentifyTarget(entry.id));
+      card.querySelector('.visibility-toggle').addEventListener('click', () => toggleLayerVisibility(entry.id));
+      card.querySelector('.remove').addEventListener('click', () => removeWmsLayer(entry.id));
+
+      DOM.activeLayersList.appendChild(card);
+    }
+
+    /**
+     * Marca una capa como target de identificación.
+     * @param {string} id - ID de la capa
+     */
+    function setIdentifyTarget(id) {
+      state.identifyTargetLayer = id;
+      /* Actualizar estilos de todos los botones de identificación */
+      document.querySelectorAll('.identify-toggle').forEach(btn => {
+        btn.classList.toggle('selected', btn.dataset.id === id);
+      });
+    }
+
+    /**
+     * Alterna la visibilidad de una capa en el mapa.
+     * @param {string} id - ID de la capa
+     */
+    function toggleLayerVisibility(id) {
+      const entry = state.wmsLayers.find(l => l.id === id);
+      if (!entry) return;
+
+      if (map.hasLayer(entry.layer)) {
+        map.removeLayer(entry.layer);
+        document.querySelector(`#card-${id} .visibility-toggle`).style.opacity = '0.35';
+      } else {
+        entry.layer.addTo(map);
+        document.querySelector(`#card-${id} .visibility-toggle`).style.opacity = '1';
+      }
+    }
+
+    /**
+     * Elimina una capa WMS del mapa y del sidebar.
+     * @param {string} id - ID de la capa
+     */
+    function removeWmsLayer(id) {
+      const idx = state.wmsLayers.findIndex(l => l.id === id);
+      if (idx === -1) return;
+
+      const entry = state.wmsLayers[idx];
+      if (map.hasLayer(entry.layer)) {
+        map.removeLayer(entry.layer);
+      }
+
+      state.wmsLayers.splice(idx, 1);
+
+      /* Actualizar target de identificación */
+      if (state.identifyTargetLayer === id) {
+        state.identifyTargetLayer = state.wmsLayers.length > 0 ? state.wmsLayers[0].id : null;
+      }
+
+      /* Eliminar tarjeta del DOM */
+      const card = document.getElementById(`card-${id}`);
+      if (card) card.remove();
+
+      /* Mostrar mensaje vacío si no quedan capas */
+      if (state.wmsLayers.length === 0 && DOM.emptyLayersMsg) {
+        DOM.emptyLayersMsg.style.display = '';
+      }
+
+      updateLayerBadge();
+    }
+
+    /* ──────────────────────────────────────────────────────────────
+       13. FORMULARIO: AÑADIR CAPA WMS
+    ────────────────────────────────────────────────────────────── */
+
+    /**
+     * Obtiene las capas disponibles en un servicio WMS mediante
+     * una petición GetCapabilities y rellena el selector.
+     */
+    DOM.btnGetCaps.addEventListener('click', async () => {
+      const url = DOM.wmsUrl.value.trim();
+      if (!url) {
+        showFormMessage('⚠️ Introduce la URL del servicio WMS primero.', 'error');
+        return;
+      }
+
+      setLoading(true, 'Obteniendo capabilities del servicio WMS...');
+      DOM.btnGetCaps.disabled = true;
+
+      try {
+        const capsUrl = `${url}?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetCapabilities`;
+        const response = await fetch(capsUrl);
+
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+        const text = await response.text();
+        const parser = new DOMParser();
+        const xmlDoc = parser.parseFromString(text, 'text/xml');
+
+        /* Extraer nombres de capas del XML */
+        const layerNodes = xmlDoc.querySelectorAll('Layer > Name');
+        const layerNames = Array.from(layerNodes)
+          .map(n => n.textContent.trim())
+          .filter(name => name && name.length > 0);
+
+        if (layerNames.length === 0) {
+          throw new Error('No se encontraron capas en la respuesta GetCapabilities.');
+        }
+
+        /* Rellenar el select */
+        DOM.wmsLayerSelect.innerHTML = '<option value="">-- Selecciona una capa --</option>';
+        layerNames.forEach(name => {
+          const opt = document.createElement('option');
+          opt.value = name;
+          opt.textContent = name;
+          DOM.wmsLayerSelect.appendChild(opt);
+        });
+
+        DOM.layerSelectCont.style.display = '';
+        showFormMessage(`✅ ${layerNames.length} capas encontradas. Selecciona una.`, 'success');
+
+      } catch (err) {
+        showFormMessage(`❌ Error al obtener capabilities: ${err.message}. Introduce el nombre de la capa manualmente.`, 'error');
+        DOM.layerSelectCont.style.display = 'none';
+      } finally {
+        setLoading(false);
+        DOM.btnGetCaps.disabled = false;
+      }
+    });
+
+    /* Sincronizar selector de capa con el campo de texto */
+    DOM.wmsLayerSelect.addEventListener('change', () => {
+      if (DOM.wmsLayerSelect.value) {
+        DOM.wmsLayer.value = DOM.wmsLayerSelect.value;
+        /* Sugerir nombre de visualización */
+        if (!DOM.wmsDisplayName.value) {
+          DOM.wmsDisplayName.value = DOM.wmsLayerSelect.value.split(':').pop() || DOM.wmsLayerSelect.value;
+        }
+      }
+    });
+
+    /**
+     * Maneja el envío del formulario para añadir una capa WMS.
+     */
+    DOM.addWmsForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+
+      const url = DOM.wmsUrl.value.trim();
+      const layerName = DOM.wmsLayer.value.trim();
+      const displayName = DOM.wmsDisplayName.value.trim() || layerName;
+      const opacity = parseFloat(DOM.wmsOpacity.value) || 1;
+      const format = DOM.wmsFormat.value;
+
+      /* Validaciones */
+      if (!url) {
+        showFormMessage('⚠️ La URL del servicio WMS es requerida.', 'error');
+        DOM.wmsUrl.focus();
+        return;
+      }
+
+      if (!layerName) {
+        showFormMessage('⚠️ El nombre de la capa es requerido.', 'error');
+        DOM.wmsLayer.focus();
+        return;
+      }
+
+      /* Verificar URL básica */
+      try {
+        new URL(url);
+      } catch {
+        showFormMessage('⚠️ La URL introducida no es válida.', 'error');
+        DOM.wmsUrl.focus();
+        return;
+      }
+
+      /* Añadir la capa */
+      addWmsLayer(url, layerName, displayName, opacity, format);
+      showFormMessage(`✅ Capa "${displayName}" añadida correctamente.`, 'success');
+
+      /* Limpiar el formulario (excepto la URL) */
+      DOM.wmsLayer.value = '';
+      DOM.wmsDisplayName.value = '';
+      DOM.wmsOpacity.value = '1';
+      DOM.wmsLayerSelect.value = '';
+      DOM.layerSelectCont.style.display = 'none';
+    });
+
+    /* ──────────────────────────────────────────────────────────────
+       14. CAMBIO DE MAPA BASE
+    ────────────────────────────────────────────────────────────── */
+
+    document.querySelectorAll('input[name="basemap"]').forEach(radio => {
+      radio.addEventListener('change', (e) => {
+        /* Quitar todas las capas base */
+        Object.values(BASEMAPS).forEach(bm => {
+          if (map.hasLayer(bm)) map.removeLayer(bm);
+        });
+
+        /* Añadir la seleccionada */
+        const selected = BASEMAPS[e.target.value];
+        if (selected) selected.addTo(map);
+      });
+    });
+
+    /* ──────────────────────────────────────────────────────────────
+       15. ACTUALIZACIÓN DE COORDENADAS EN BARRA INFERIOR
+    ────────────────────────────────────────────────────────────── */
+
+    map.on('zoomend', () => {
+      /* Actualizar el zoom en la barra */
+      const center = map.getCenter();
+      DOM.coordBar.textContent =
+        `Lat: ${center.lat.toFixed(6)}  |  Lng: ${center.lng.toFixed(6)}  |  Zoom: ${map.getZoom()}`;
+    });
+
+    /* ──────────────────────────────────────────────────────────────
+       16. TECLAS DE ACCESO RÁPIDO
+    ────────────────────────────────────────────────────────────── */
+    document.addEventListener('keydown', (e) => {
+      /* No capturar cuando el foco está en un input */
+      if (e.target.matches('input, select, textarea')) return;
+
+      switch (e.key) {
+        case '+':
+        case '=':
+          e.preventDefault();
+          zoomIn();
+          break;
+        case '-':
+          e.preventDefault();
+          zoomOut();
+          break;
+        case 'Home':
+          e.preventDefault();
+          centerMap();
+          break;
+        case 'i':
+        case 'I':
+          e.preventDefault();
+          toggleTool('identify');
+          break;
+        case 'm':
+        case 'M':
+          e.preventDefault();
+          toggleTool('measure');
+          break;
+        case 'Escape':
+          if (state.activeTool) {
+            deactivateCurrentTool();
+          }
+          break;
+      }
+    });
+
+    /* ──────────────────────────────────────────────────────────────
+       17. INICIALIZACIÓN FINAL
+    ────────────────────────────────────────────────────────────── */
+
+    /**
+     * Invalidar el tamaño del mapa cuando el sidebar cambia de tamaño.
+     * (Necesario para que Leaflet recalcule correctamente las teselas)
+     */
+    const resizeObserver = new ResizeObserver(() => {
+      map.invalidateSize();
+    });
+    resizeObserver.observe(document.getElementById('map-container'));
+
+    /**
+     * Inicializar el layer group temporal para los marcadores de medición.
+     */
+    state._measureMarkerLayer = L.layerGroup().addTo(map);
+
+    /* Forzar un render inicial limpio */
+    window.addEventListener('load', () => {
+      map.invalidateSize();
+    });
+
+    /* ──────────────────────────────────────────────────────────────
+       17b. INICIALIZAR PANEL GEOSERVER WMS
+       Carga GetCapabilities al arrancar y muestra las capas
+       habilitadas según la config del panel de administración.
+    ────────────────────────────────────────────────────────────── */
+
+    /** Botón de refresco del panel GeoServer */
+    document.getElementById('gs-refresh-btn')?.addEventListener('click', () => {
+      reloadCapabilities(map);
+    });
+
+    /* Iniciar el panel GeoServer inmediatamente (no esperar window.load) */
+    requestAnimationFrame(() => initGeoServerPanel(map));
+
+    /* Escuchar cambios en localStorage (cuando el admin guarda la config
+       y el geoportal está abierto en otra pestaña del mismo navegador) */
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'geoportal_ine_layers_config') {
+        console.log('[geoportal] Config de capas actualizada desde admin. Refrescando...');
+        refreshGsPanel(map);
+      }
+    });
+
+    /* ══════════════════════════════════════════════════════════════
+       18. SISTEMA DE PESTAÑAS DEL SIDEBAR
+    ══════════════════════════════════════════════════════════════ */
+    document.querySelectorAll('.sidebar-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        // Desactivar todas las pestañas y paneles
+        document.querySelectorAll('.sidebar-tab').forEach(t => {
+          t.classList.remove('active');
+          t.setAttribute('aria-selected', 'false');
+        });
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+
+        // Activar la pestaña seleccionada
+        tab.classList.add('active');
+        tab.setAttribute('aria-selected', 'true');
+        const panelId = tab.getAttribute('aria-controls');
+        document.getElementById(panelId).classList.add('active');
+      });
+    });
+
+    /* ══════════════════════════════════════════════════════════════
+       19. CAPAS BASE: SHAPEFILES LOCALES (UTM Zona 16N → WGS84)
+    ══════════════════════════════════════════════════════════════ */
+
+    /**
+     * Definición de la proyección UTM Zona 16N (EPSG:32616)
+     * Se utiliza proj4js para transformar coordenadas a WGS84
+     */
+    proj4.defs('EPSG:32616', '+proj=utm +zone=16 +datum=WGS84 +units=m +no_defs');
+
+    /**
+     * Catálogo de capas base shapefile disponibles.
+     * Cada objeto define el archivo, nombre, tipo geométrico, estilos y colores.
+     */
+    const CAPAS_BASE_CATALOG = [
+      {
+        id: 'departamentos',
+        file: 'Departamentos',
+        name: 'Departamentos',
+        tipo: 'Polígono',
+        icon: '🗺️',
+        style: { color: '#1565C0', weight: 2, fillColor: '#42A5F5', fillOpacity: 0.18, opacity: 0.9 },
+      },
+      {
+        id: 'municipios',
+        file: 'Municipios',
+        name: 'Municipios',
+        tipo: 'Polígono',
+        icon: '🏘️',
+        style: { color: '#6A1B9A', weight: 1.2, fillColor: '#CE93D8', fillOpacity: 0.15, opacity: 0.85 },
+      },
+      {
+        id: 'cabeceras_depto',
+        file: 'Cabeceras_departamentales',
+        name: 'Cabeceras Departamentales',
+        tipo: 'Punto',
+        icon: '🏙️',
+        pointStyle: { radius: 7, color: '#B71C1C', fillColor: '#EF5350', fillOpacity: 0.85, weight: 2 },
+      },
+      {
+        id: 'cabeceras_mun',
+        file: 'Cabeceras_municipales',
+        name: 'Cabeceras Municipales',
+        tipo: 'Punto',
+        icon: '🏠',
+        pointStyle: { radius: 5, color: '#E65100', fillColor: '#FF9800', fillOpacity: 0.8, weight: 1.5 },
+      },
+      {
+        id: 'poblados',
+        file: 'poblados',
+        name: 'Poblados',
+        tipo: 'Punto',
+        icon: '🏡',
+        pointStyle: { radius: 3, color: '#4A148C', fillColor: '#9C27B0', fillOpacity: 0.7, weight: 1 },
+      },
+      {
+        id: 'rios',
+        file: 'Rios',
+        name: 'Ríos',
+        tipo: 'Línea',
+        icon: '🌊',
+        style: { color: '#0288D1', weight: 1.5, opacity: 0.85 },
+      },
+      {
+        id: 'lagos',
+        file: 'Lagos',
+        name: 'Lagos',
+        tipo: 'Polígono',
+        icon: '💧',
+        style: { color: '#01579B', weight: 1.5, fillColor: '#29B6F6', fillOpacity: 0.5, opacity: 0.9 },
+      },
+      {
+        id: 'caminos',
+        file: 'Caminos',
+        name: 'Caminos',
+        tipo: 'Línea',
+        icon: '🛣️',
+        style: { color: '#5D4037', weight: 1, opacity: 0.75 },
+      },
+      {
+        id: 'escuelas',
+        file: 'Escuelas',
+        name: 'Escuelas',
+        tipo: 'Punto',
+        icon: '🏫',
+        pointStyle: { radius: 4, color: '#1B5E20', fillColor: '#4CAF50', fillOpacity: 0.8, weight: 1.5 },
+      },
+      {
+        id: 'salud',
+        file: 'Servicios_salud',
+        name: 'Servicios de Salud',
+        tipo: 'Punto',
+        icon: '🏥',
+        pointStyle: { radius: 4, color: '#880E4F', fillColor: '#E91E63', fillOpacity: 0.8, weight: 1.5 },
+      },
+    ];
+
+    /**
+     * Estado interno de capas base:
+     * Almacena GeoJSON (WGS84), Leaflet layer y estado de visibilidad.
+     */
+    const capasBaseState = {};
+    CAPAS_BASE_CATALOG.forEach(c => {
+      capasBaseState[c.id] = {
+        geojson: null,      // GeoJSON en WGS84 (cargado una vez)
+        leafletLayer: null, // L.GeoJSON en el mapa
+        visible: false,     // visibilidad actual
+        loaded: false,      // ¿ya se descargó?
+        loading: false,     // ¿cargando ahora?
+        error: false,       // ¿hubo error?
+      };
+    });
+
+    /**
+     * Transforma una coordenada UTM Zona 16N a WGS84 [lat, lng]
+     * @param {number} x - Easting (m)
+     * @param {number} y - Northing (m)
+     * @returns {[number, number]} [longitude, latitude]
+     */
+    function utm16ToWGS84(x, y) {
+      return proj4('EPSG:32616', 'EPSG:4326', [x, y]);
+    }
+
+    /**
+     * Transforma recursivamente todas las coordenadas de un GeoJSON
+     * de EPSG:32616 (UTM 16N) a WGS84.
+     * @param {Object} geojson - FeatureCollection
+     * @returns {Object} GeoJSON con coordenadas WGS84
+     */
+    function reprojectGeoJSON(geojson) {
+      function transformCoords(coords) {
+        if (!Array.isArray(coords)) return coords;
+        if (typeof coords[0] === 'number') {
+          // Check if already in WGS84 (degrees)
+          if (Math.abs(coords[0]) <= 180 && Math.abs(coords[1]) <= 90) {
+            return [coords[0], coords[1]];
+          }
+          // Par [x, y]
+          const [lng, lat] = utm16ToWGS84(coords[0], coords[1]);
+          return [lng, lat];
+        }
+        return coords.map(transformCoords);
+      }
+
+      const result = JSON.parse(JSON.stringify(geojson));
+      if (result.features) {
+        result.features.forEach(f => {
+          if (f.geometry && f.geometry.coordinates) {
+            f.geometry.coordinates = transformCoords(f.geometry.coordinates);
+          }
+        });
+      }
+      return result;
+    }
+
+    /**
+     * Actualiza el indicador visual de estado de una capa base.
+     * @param {string} id - ID de la capa
+     * @param {'idle'|'loading'|'loaded'|'error'} status
+     * @param {string} [msg] - Mensaje adicional
+     */
+    function updateCapaStatus(id, status, msg = '') {
+      const dot = document.querySelector(`#capa-item-${id} .status-dot`);
+      const statusText = document.querySelector(`#capa-item-${id} .capa-status-text`);
+      if (!dot || !statusText) return;
+
+      dot.className = 'status-dot';
+      const msgs = {
+        idle: 'No cargada',
+        loading: 'Cargando...',
+        loaded: `${msg || 'Lista'}`,
+        error: `Error: ${msg}`,
+      };
+
+      if (status === 'loading') dot.classList.add('loading');
+      else if (status === 'loaded') dot.classList.add('loaded');
+      else if (status === 'error') dot.classList.add('error');
+
+      statusText.textContent = msgs[status] || status;
+
+      // Habilitar/deshabilitar botones de descarga
+      const btns = document.querySelectorAll(`#capa-item-${id} .btn-download`);
+      btns.forEach(b => { b.disabled = (status !== 'loaded'); });
+    }
+
+    /**
+     * Carga un shapefile desde la ruta local (relativa al HTML),
+     * lo reprojecta de UTM16 a WGS84 y lo almacena en capasBaseState.
+     * @param {Object} capa - Entrada del catálogo
+     * @returns {Promise<Object>} GeoJSON en WGS84
+     */
+    async function loadShapefile(capa) {
+      const s = capasBaseState[capa.id];
+      if (s.loaded) return s.geojson;
+      if (s.loading) return null;
+
+      s.loading = true;
+      updateCapaStatus(capa.id, 'loading');
+
+      try {
+        const basePath = new URL(`shapes/capas_base/${capa.file}`, window.location.origin).toString();
+        // shpjs puede cargar .shp + .dbf desde URL base
+        const rawGeojson = await shp(basePath);
+
+        // shp() puede devolver FeatureCollection o array de FeatureCollections
+        let featureCollection;
+        if (Array.isArray(rawGeojson)) {
+          // Varios layers: unir features
+          featureCollection = {
+            type: 'FeatureCollection',
+            features: rawGeojson.flatMap(fc => fc.features || []),
+          };
+        } else {
+          featureCollection = rawGeojson;
+        }
+
+        // Reprojectar de UTM16N a WGS84
+        const reprojected = reprojectGeoJSON(featureCollection);
+
+        s.geojson = reprojected;
+        s.loaded = true;
+        s.loading = false;
+        s.error = false;
+
+        const count = reprojected.features ? reprojected.features.length : 0;
+        updateCapaStatus(capa.id, 'loaded', `${count.toLocaleString()} entidades`);
+        return reprojected;
+
+      } catch (err) {
+        s.loading = false;
+        s.error = true;
+        updateCapaStatus(capa.id, 'error', err.message || 'Error de carga');
+        console.error(`[CapasBase] Error cargando ${capa.file}:`, err);
+        throw err;
+      }
+    }
+
+    /**
+     * Crea la capa Leaflet GeoJSON para una capa base.
+     * @param {Object} capa - Entrada del catálogo
+     * @param {Object} geojson - GeoJSON en WGS84
+     * @returns {L.GeoJSON}
+     */
+    function createLeafletLayer(capa, geojson) {
+      const isPoint = capa.pointStyle !== undefined;
+      const options = {
+        style: isPoint ? undefined : () => capa.style,
+        pointToLayer: isPoint
+          ? (feature, latlng) => L.circleMarker(latlng, capa.pointStyle)
+          : undefined,
+        onEachFeature: (feature, layer) => {
+          if (!feature.properties) return;
+          // Popup con atributos al hacer clic
+          const props = Object.entries(feature.properties)
+            .filter(([, v]) => v !== null && v !== undefined && v !== '')
+            .slice(0, 8);
+          if (props.length > 0) {
+            const rows = props.map(([k, v]) =>
+              `<tr><td style="font-weight:600;color:#1565C0;padding:3px 6px 3px 0;">${escapeHtml(k)}</td><td style="padding:3px 0;">${escapeHtml(String(v))}</td></tr>`
+            ).join('');
+            layer.bindPopup(
+              `<div style="font-size:12px;"><b style="color:#0D47A1;">${escapeHtml(capa.name)}</b><table style="margin-top:6px;border-collapse:collapse;">${rows}</table></div>`,
+              { maxWidth: 280 }
+            );
+          }
+        },
+      };
+      return L.geoJSON(geojson, options);
+    }
+
+    /**
+     * Alterna la visibilidad de una capa base en el mapa.
+     * Si la capa aún no se ha cargado, la descarga primero.
+     * @param {Object} capa - Entrada del catálogo
+     * @param {boolean} checked - true = mostrar, false = ocultar
+     */
+    async function toggleCapaBase(capa, checked) {
+      const s = capasBaseState[capa.id];
+
+      if (!checked) {
+        // Ocultar
+        if (s.leafletLayer && map.hasLayer(s.leafletLayer)) {
+          map.removeLayer(s.leafletLayer);
+        }
+        s.visible = false;
+        return;
+      }
+
+      // Mostrar: cargar si no está cargada
+      try {
+        const geojson = await loadShapefile(capa);
+        if (!geojson) return;
+
+        if (!s.leafletLayer) {
+          s.leafletLayer = createLeafletLayer(capa, geojson);
+        }
+
+        s.leafletLayer.addTo(map);
+        s.visible = true;
+
+        // Ajustar vista al extent de la capa (solo la primera vez)
+        if (!s._zoomed) {
+          try {
+            const bounds = s.leafletLayer.getBounds();
+            if (bounds.isValid()) map.fitBounds(bounds, { padding: [20, 20], maxZoom: 14 });
+          } catch (_) { }
+          s._zoomed = true;
+        }
+      } catch (err) {
+        // Desmarcar el checkbox si falló la carga
+        const cb = document.querySelector(`#cb-${capa.id}`);
+        if (cb) cb.checked = false;
+      }
+    }
+
+    /* ── DESCARGA EN FORMATO GEOJSON ── */
+    function downloadGeoJSON(capa) {
+      const s = capasBaseState[capa.id];
+      if (!s.geojson) return;
+      const blob = new Blob([JSON.stringify(s.geojson, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${capa.file}_WGS84.geojson`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    /* ── DESCARGA EN FORMATO SHAPEFILE (ZIP) ── */
+    async function downloadSHP(capa) {
+      const s = capasBaseState[capa.id];
+      if (!s.geojson) return;
+
+      // Los archivos SHP originales están en el servidor, los descargamos directamente
+      const basePath = `shapes/capas_base/${capa.file}`;
+      const exts = ['.shp', '.dbf', '.shx', '.prj', '.cpg'];
+
+      const zip = new JSZip();
+      const folder = zip.folder(capa.file);
+
+      const fetches = exts.map(async ext => {
+        try {
+          const resp = await fetch(basePath + ext);
+          if (resp.ok) {
+            const buf = await resp.arrayBuffer();
+            folder.file(capa.file + ext, buf);
+          }
+        } catch (_) { }
+      });
+
+      await Promise.all(fetches);
+
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const url = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${capa.file}_SHP.zip`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    /* ── DESCARGA EN FORMATO GEOPACKAGE (GPKG) ──
+       Nota: la creación de GPKG binario válido requiere una biblioteca
+       especializada. Aquí exportamos el GeoJSON + instrucciones para que
+       el usuario lo importe en QGIS y lo guarde como GPKG. Como alternativa
+       robusta, descargamos el GeoJSON renombrado con nota. Para GeoPackage
+       nativo se requeriría un backend. Ofrecemos descarga de GeoJSON con
+       instrucciones QGIS embebidas en el nombre del archivo. */
+    function downloadGPKG(capa) {
+      const s = capasBaseState[capa.id];
+      if (!s.geojson) return;
+
+      // El estándar GPKG es SQLite; en un SFA puro sin WASM no es posible
+      // generarlo. Exportamos GeoJSON con extensión .gpkg.geojson e instrucciones.
+      const nota = {
+        nota: 'Para convertir a GeoPackage: abra este archivo en QGIS → Capa → Guardar como → GeoPackage (.gpkg)',
+        proyeccion_original: 'EPSG:32616 (UTM Zona 16N)',
+        proyeccion_exportada: 'EPSG:4326 (WGS84)',
+        ...s.geojson,
+      };
+      const blob = new Blob([JSON.stringify(s.geojson, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${capa.file}_para_QGIS_GPKG.geojson`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      // Mostrar aviso en un mini-popup
+      showGpkgNotice(capa.name);
+    }
+
+    function showGpkgNotice(name) {
+      const existing = document.getElementById('gpkg-notice');
+      if (existing) existing.remove();
+
+      const notice = document.createElement('div');
+      notice.id = 'gpkg-notice';
+      notice.style.cssText = `
+        position:fixed; bottom:60px; left:50%; transform:translateX(-50%);
+        background:rgba(13,71,161,0.95); color:#fff; font-size:12px;
+        padding:10px 16px; border-radius:8px; z-index:9999;
+        max-width:380px; text-align:center; box-shadow:0 4px 20px rgba(0,0,0,0.3);
+        backdrop-filter:blur(8px); border:1px solid rgba(255,255,255,0.2);
+        animation: panelIn 0.22s ease;
+      `;
+      notice.innerHTML = `
+        <b>📦 GeoPackage — ${escapeHtml(name)}</b><br>
+        <small style="opacity:0.85">Se descargó el GeoJSON (WGS84). Para generar el .gpkg:<br>
+        Abrir en <b>QGIS</b> → Clic derecho en capa → <b>Guardar como... → GeoPackage</b></small>
+      `;
+      document.body.appendChild(notice);
+      setTimeout(() => { if (notice.parentNode) notice.remove(); }, 5500);
+    }
+
+    /**
+     * Genera el HTML de una tarjeta de capa base y la inserta en el panel.
+     * @param {Object} capa - Entrada del catálogo
+     */
+    function renderCapaBaseItem(capa) {
+      const container = document.getElementById('capas-base-list');
+      const item = document.createElement('div');
+      item.className = 'capa-base-item';
+      item.id = `capa-item-${capa.id}`;
+
+      item.innerHTML = `
+        <div class="capa-base-header">
+          <input type="checkbox" class="capa-base-checkbox" id="cb-${capa.id}"
+            aria-label="Mostrar ${capa.name} en el mapa" />
+          <span class="capa-base-icon">${capa.icon}</span>
+          <div class="capa-base-info">
+            <div class="capa-base-name">${escapeHtml(capa.name)}</div>
+            <div class="capa-base-type">${capa.tipo}</div>
+          </div>
+          <div class="capa-base-status">
+            <span class="status-dot"></span>
+            <span class="capa-status-text">No cargada</span>
+          </div>
+        </div>
+        <div class="capa-base-downloads">
+          <button class="btn-download shp" data-id="${capa.id}" title="Descargar en formato Shapefile (.zip)" disabled>
+            📦 SHP
+          </button>
+          <button class="btn-download json" data-id="${capa.id}" title="Descargar en formato GeoJSON" disabled>
+            {} JSON
+          </button>
+          <button class="btn-download gpkg" data-id="${capa.id}" title="Descargar para QGIS GeoPackage" disabled>
+            🗄️ GPKG
+          </button>
+        </div>
+      `;
+
+      // Evento del checkbox de visibilidad
+      const checkbox = item.querySelector(`#cb-${capa.id}`);
+      checkbox.addEventListener('change', (e) => {
+        toggleCapaBase(capa, e.target.checked);
+      });
+
+      // Eventos de descarga
+      item.querySelector('.btn-download.shp').addEventListener('click', () => downloadSHP(capa));
+      item.querySelector('.btn-download.json').addEventListener('click', () => downloadGeoJSON(capa));
+      item.querySelector('.btn-download.gpkg').addEventListener('click', () => downloadGPKG(capa));
+
+      container.appendChild(item);
+    }
+
+    /* Renderizar todas las tarjetas de capas base al cargar */
+    CAPAS_BASE_CATALOG.forEach(capa => renderCapaBaseItem(capa));
+
+    /* ──────────────────────────────────────────────────────────────
+       FIN DEL SCRIPT
+       Geoportal listo. Las herramientas disponibles son:
+         - Navbar: Zoom In, Zoom Out, Centrar, Identificar, Medir
+         - Sidebar: Pestañas WMS / Capas Base / Mapa Base
+         - Capas Base: 10 shapefiles UTM16→WGS84 con descarga
+         - Atajos: +/-, Home, I (identify), M (measure), Esc
+    ────────────────────────────────────────────────────────────── */
+
+  </script>
+</body>
+
+</html>
