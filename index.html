@@ -1862,8 +1862,8 @@
     })();
   </script>
 
-  <script src="js/config.js?v=20261117a"></script>
-  <script src="js/geoportal.js?v=20261117a"></script>
+  <script src="js/config.js?v=20261117b"></script>
+  <script src="js/geoportal.js?v=20261117b"></script>
 
   <!-- ═══════════════════════════════════════════════════════════════
        APLICACIÓN PRINCIPAL
@@ -1953,6 +1953,16 @@
     /* ──────────────────────────────────────────────────────────────
        3. INICIALIZACIÓN DEL MAPA LEAFLET
     ────────────────────────────────────────────────────────────── */
+    function getDepartamentosBounds() {
+      const deptEntry = (window.wmsState?.layers || []).find(l => l.name === 'INE:departamentos_16');
+      const bbox = deptEntry?.bbox || KNOWN_LAYERS['INE:departamentos_16']?.bbox;
+      if (Array.isArray(bbox) && bbox.length === 4) {
+        const [w, s, e, n] = bbox;
+        return [[s, w], [n, e]];
+      }
+      return MAP_INITIAL_VIEW.bounds;
+    }
+
     const map = L.map('map', {
       center:             hashView ? hashView.center : MAP_INITIAL_VIEW.center,
       zoom:               hashView ? hashView.zoom   : MAP_INITIAL_VIEW.zoom,
@@ -1962,6 +1972,10 @@
       attributionControl: true,
       preferCanvas:       true,
     });
+
+    if (!hashView) {
+      map.fitBounds(getDepartamentosBounds(), { padding: [20, 20], animate: false });
+    }
 
     const initialBasemap = BASEMAPS[state.activeBasemapKey] || BASEMAPS.osm;
     initialBasemap.setOpacity(state.basemapOpacity);
@@ -2096,7 +2110,7 @@
        6. FUNCIONES DE NAVEGACIÓN, HASH Y CONTADOR GLOBAL
     ────────────────────────────────────────────────────────────── */
     function centerMap() {
-      map.fitBounds(MAP_INITIAL_VIEW.bounds, { padding: [20, 20], animate: true });
+      map.fitBounds(getDepartamentosBounds(), { padding: [20, 20], animate: true });
     }
 
     function updateGlobalLayerBadge() {
@@ -3318,7 +3332,13 @@
 
     const resizeObserver = new ResizeObserver(() => map.invalidateSize());
     resizeObserver.observe(document.getElementById('map-container'));
-    window.addEventListener('load', () => map.invalidateSize());
+    window.addEventListener('load', () => {
+      map.invalidateSize();
+      if (!hashView) {
+        map.fitBounds(getDepartamentosBounds(), { padding: [20, 20], animate: false });
+        updateCoordBar(map.getCenter());
+      }
+    });
 
     document.getElementById('gs-refresh-btn')?.addEventListener('click', () => reloadCapabilities(map));
 

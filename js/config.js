@@ -22,17 +22,18 @@
 
 /* ──────────────────────────────────────────────────────────────
    VISTA INICIAL Y EXTENT DEL MAPA (constante única)
-   BBOX real de Guatemala obtenido de WMS GetCapabilities:
-     [-92.346050, 13.702831] → [-88.065637, 18.496952]
+   Basada en el Bounding Box oficial de Departamentos (INE:departamentos_16)
+   obtenido de GeoServer WMS GetCapabilities:
+     [-92.346012, 13.702831] → [-88.065637, 18.496952]
 ────────────────────────────────────────────────────────────── */
 const MAP_INITIAL_VIEW = {
-  center:  [15.65, -90.23],
+  center:  [16.10, -90.21],
   zoom:    7,
   minZoom: 2,
   maxZoom: 19,
   bounds: [
-    [13.702831, -92.346050],
-    [18.496952, -88.065637],
+    [13.702831337131915, -92.34601202171598],
+    [18.49695173393944,  -88.06563726681104],
   ],
 };
 
