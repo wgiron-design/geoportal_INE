@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Acceso Supervisor — Geoportal INE</title>
+  <meta name="description" content="Acceso al modo supervisor del Geoportal INE." />
+  <meta name="robots" content="noindex, nofollow" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --blue-900: #0D47A1;
+      --blue-800: #1565C0;
+      --blue-700: #1976D2;
+      --blue-200: #90CAF9;
+      --blue-100: #BBDEFB;
+      --blue-50:  #EBF5FB;
+      --orange:   #F57C00;
+      --orange-lt:#FFB74D;
+      --green:    #2E7D32;
+      --red:      #C62828;
+      --text:     #0D1B2A;
+      --muted:    #546E7A;
+      --surface:  #ffffff;
+      --bg:       #F0F4F8;
+      --border:   #BBDEFB;
+      --radius:   12px;
+      --radius-sm:8px;
+      --shadow:   0 8px 32px rgba(13,71,161,0.12);
+      --font: 'Inter', system-ui, sans-serif;
+    }
+
+    body {
+      min-height: 100vh;
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      position: relative;
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background:
+        radial-gradient(ellipse 80% 60% at 20% 10%, rgba(21,101,192,0.12) 0%, transparent 60%),
+        radial-gradient(ellipse 60% 80% at 80% 80%, rgba(13,71,161,0.08) 0%, transparent 60%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .login-container {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 420px;
+    }
+
+    .login-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      padding: 40px 36px;
+      animation: cardIn 0.35s ease;
+    }
+
+    @keyframes cardIn {
+      from { opacity: 0; transform: translateY(16px) scale(0.98); }
+      to   { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .brand-header {
+      text-align: center;
+      margin-bottom: 28px;
+    }
+
+    .logo-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 14px;
+    }
+
+    .logo-badge img {
+      height: 48px;
+      object-fit: contain;
+    }
+
+    .brand-header h1 {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--blue-900);
+      margin-top: 4px;
+    }
+
+    .brand-header p {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .login-form {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .field-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .field-wrap label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--blue-800);
+    }
+
+    .field-wrap input {
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 11px 14px;
+      font-family: var(--font);
+      font-size: 14px;
+      color: var(--text);
+      background: #fafcfe;
+      transition: all 0.2s ease;
+      outline: none;
+    }
+
+    .field-wrap input:focus {
+      border-color: var(--blue-700);
+      background: #fff;
+      box-shadow: 0 0 0 3px rgba(25, 118, 210, 0.15);
+    }
+
+    .btn-submit {
+      margin-top: 8px;
+      background: linear-gradient(135deg, var(--blue-900), var(--blue-700));
+      color: #fff;
+      border: none;
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      font-family: var(--font);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.2s ease, transform 0.1s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .btn-submit:hover:not(:disabled) {
+      opacity: 0.95;
+      transform: translateY(-1px);
+    }
+
+    .btn-submit:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .alert {
+      display: none;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      line-height: 1.4;
+      margin-bottom: 12px;
+    }
+
+    .alert-error {
+      background: #ffebee;
+      color: var(--red);
+      border: 1px solid #ffcdd2;
+    }
+
+    .back-link {
+      text-align: center;
+      margin-top: 20px;
+    }
+
+    .back-link a {
+      font-size: 12px;
+      color: var(--muted);
+      text-decoration: none;
+      transition: color 0.2s;
+    }
+
+    .back-link a:hover {
+      color: var(--blue-800);
+      text-decoration: underline;
+    }
+
+    .spinner {
+      width: 16px;
+      height: 16px;
+      border: 2px solid rgba(255, 255, 255, 0.3);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      display: none;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <div class="login-container">
+    <div class="login-card">
+      <div class="brand-header">
+        <div class="logo-badge">
+          <img src="/logo/logo_ine.png" alt="Logo INE" onerror="this.style.display='none'" />
+        </div>
+        <h1>Modo Supervisor</h1>
+        <p>Configuración y Administración del Geoportal</p>
+      </div>
+
+      <div id="error-alert" class="alert alert-error" role="alert" aria-live="assertive"></div>
+
+      <form id="login-form" class="login-form" autocomplete="off">
+        <div class="field-wrap">
+          <label for="username">Usuario</label>
+          <input type="text" id="username" name="username" required autofocus placeholder="Nombre de usuario" />
+        </div>
+
+        <div class="field-wrap">
+          <label for="password">Contraseña</label>
+          <input type="password" id="password" name="password" required placeholder="••••••••" />
+        </div>
+
+        <button type="submit" id="btn-submit" class="btn-submit">
+          <span class="spinner" id="spinner"></span>
+          <span id="btn-text">Ingresar al Geoportal</span>
+        </button>
+      </form>
+
+      <div class="back-link">
+        <a href="/">← Volver al Geoportal Público</a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const form = document.getElementById('login-form');
+    const btnSubmit = document.getElementById('btn-submit');
+    const btnText = document.getElementById('btn-text');
+    const spinner = document.getElementById('spinner');
+    const errorAlert = document.getElementById('error-alert');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errorAlert.style.display = 'none';
+      btnSubmit.disabled = true;
+      spinner.style.display = 'inline-block';
+      btnText.textContent = 'Verificando...';
+
+      const username = document.getElementById('username').value.trim();
+      const password = document.getElementById('password').value;
+
+      if (!username || !password) {
+        errorAlert.textContent = 'Debe ingresar usuario y contraseña.';
+        errorAlert.style.display = 'block';
+        btnSubmit.disabled = false;
+        spinner.style.display = 'none';
+        btnText.textContent = 'Ingresar al Geoportal';
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ username, password })
+        });
+
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        const data = ct.includes('application/json') ? await res.json() : {};
+
+        if (res.ok && data.success) {
+          btnText.textContent = 'Acceso concedido...';
+          window.location.href = '/admin/';
+        } else {
+          const retryAfter = parseInt(res.headers.get('Retry-After') || '0', 10);
+          errorAlert.textContent = data.message || data.detail || `Error al iniciar sesión (HTTP ${res.status}).`;
+          errorAlert.style.display = 'block';
+          spinner.style.display = 'none';
+          if (res.status === 429 && retryAfter > 0) {
+            let rem = retryAfter;
+            btnText.textContent = `Espere ${rem}s...`;
+            const timer = setInterval(() => {
+              rem -= 1;
+              if (rem <= 0) {
+                clearInterval(timer);
+                btnSubmit.disabled = false;
+                btnText.textContent = 'Ingresar al Geoportal';
+              } else {
+                btnText.textContent = `Espere ${rem}s...`;
+              }
+            }, 1000);
+          } else {
+            btnSubmit.disabled = false;
+            btnText.textContent = 'Ingresar al Geoportal';
+          }
+        }
+      } catch (err) {
+        errorAlert.textContent = 'Error de comunicación con el servidor. Reintente en un momento.';
+        errorAlert.style.display = 'block';
+        btnSubmit.disabled = false;
+        spinner.style.display = 'none';
+        btnText.textContent = 'Ingresar al Geoportal';
+      }
+    });
+  </script>
+</body>
+</html>

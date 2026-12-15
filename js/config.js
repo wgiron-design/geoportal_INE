@@ -1,333 +1,244 @@
 /**
- * config.js — Configuración central del Geoportal INE
- * =====================================================
- * Centraliza todos los parámetros de conexión a GeoServer, la vista
- * inicial del mapa y las utilidades de persistencia (localStorage)
- * compartidas entre el geoportal público y el panel de administración.
- *
- * ARQUITECTURA DE PROXY (solución CORS):
- *   El servidor proxy_server.py corre en puerto 3000 y reenvía
- *   (únicamente bajo lista blanca hacia localhost:8080):
- *     /proxy/wms  →  http://localhost:8080/geoserver/INE/wms
- *     /proxy/wfs  →  http://localhost:8080/geoserver/INE/wfs
- *
- * Capas confirmadas en GeoServer (WFS DescribeFeatureType / GetCapabilities):
- *   INE:departamentos_16  →  polygon  (campo: departamen)
- *   INE:municipios_16     →  polygon  (campo: municipio)
- *   INE:rios_16           →  line     (campo: nombre)
- *   INE:poblados_16       →  point    (campo: lugar_pobl)
+ * config.js — Configuración central, paletas cartográficas y utilidades de vista
+ * ==============================================================================
+ * Lee la Fuente Única de Verdad (window.__PORTAL_CONFIG__) inyectada por /api/bootstrap.js.
  */
 
 'use strict';
 
-/* ──────────────────────────────────────────────────────────────
-   VISTA INICIAL Y EXTENT DEL MAPA (constante única)
-   Basada en el Bounding Box oficial de Departamentos (INE:departamentos_16)
-   obtenido de GeoServer WMS GetCapabilities:
-     [-92.346012, 13.702831] → [-88.065637, 18.496952]
-────────────────────────────────────────────────────────────── */
+const bootstrapCfg = window.__PORTAL_CONFIG__ || {};
+const mapCfg = bootstrapCfg.map || {};
+
 const MAP_INITIAL_VIEW = {
-  center:  [16.10, -90.21],
-  zoom:    7,
-  minZoom: 2,
-  maxZoom: 19,
-  bounds: [
-    [13.702831337131915, -92.34601202171598],
-    [18.49695173393944,  -88.06563726681104],
-  ],
+  center:  mapCfg.center || [15.8742, -89.9945],
+  zoom:    mapCfg.zoom || 8,
+  minZoom: mapCfg.min_zoom || 5,
+  maxZoom: mapCfg.max_zoom || 19,
+  bounds:  mapCfg.bounds || [
+    [13.70, -92.35],
+    [18.50, -88.06]
+  ]
 };
 
-/* ──────────────────────────────────────────────────────────────
-   PARÁMETROS DE CONEXIÓN GEOSERVER
-────────────────────────────────────────────────────────────── */
 const GEOSERVER_CONFIG = {
   wmsUrl:        '/proxy/wms',
   wfsUrl:        '/proxy/wfs',
-  wmsUrlReal:    'http://localhost:8080/geoserver/INE/wms',
-  wfsUrlReal:    'http://localhost:8080/geoserver/INE/wfs',
   workspace:     'INE',
-  adminUrl:      'http://localhost:8080/geoserver/web/',
   wmsVersion:    '1.3.0',
   wfsVersion:    '2.0.0',
-  defaultFormat: 'image/png',
+  defaultFormat: 'image/png'
 };
 
-/* ──────────────────────────────────────────────────────────────
-   CAPAS CONOCIDAS DE GEOSERVER
-   CRS nativo: EPSG:32616 (UTM zona 16N)
-   Estado inicial por defecto: solo Departamentos y Municipios activas.
-────────────────────────────────────────────────────────────── */
-const KNOWN_LAYERS = {
-  'INE:departamentos_16': {
-    geomType:       'polygon',
-    title:          'Departamentos 2016',
-    bbox:           [-92.346012, 13.702831, -88.065637, 18.496952],
-    defaultVisible: true,
-    searchField:    'departamen',
-    defaultStyle:   {
-      stroke:      '#e41a1c',
-      strokeWidth: 3,
-      fill:        '#e41a1c',
-      fillOpacity: 0,
-      labelField:  'departamen',
-    },
+const COLOR_RAMPS = {
+  blues: {
+    label: 'Azules (Institucional)',
+    colors: ['#eff3ff', '#c6dbef', '#9ecae1', '#6baed6', '#3182bd', '#08519c', '#08306b']
   },
-  'INE:municipios_16': {
-    geomType:       'polygon',
-    title:          'Municipios 2016',
-    bbox:           [-92.346050, 13.703001, -88.065638, 18.496952],
-    defaultVisible: true,
-    searchField:    'municipio',
-    defaultStyle:   {
-      stroke:      '#ef8500',
-      strokeWidth: 1.5,
-      fill:        '#ef8500',
-      fillOpacity: 0,
-    },
+  greens: {
+    label: 'Verdes (Ambiental)',
+    colors: ['#edf8e9', '#c7e9c0', '#a1d99b', '#74c476', '#41ab5d', '#238b45', '#005a32']
   },
-  'INE:rios_16': {
-    geomType:       'line',
-    title:          'Ríos 2016',
-    bbox:           [-92.326538, 13.703872, -88.210578, 17.851067],
-    defaultVisible: false,
-    searchField:    'nombre',
-    defaultStyle:   {
-      stroke:      '#1169f7',
-      strokeWidth: 1.5,
-    },
+  oranges: {
+    label: 'Naranjas (Densidad)',
+    colors: ['#feedde', '#fdd0a2', '#fdae6b', '#fd8d3c', '#f16913', '#d94801', '#8c2d04']
   },
-  'INE:poblados_16': {
-    geomType:       'point',
-    title:          'Poblados 2016',
-    bbox:           [-92.305056, 13.714857, -88.241504, 17.809019],
-    defaultVisible: false,
-    searchField:    'lugar_pobl',
-    defaultStyle:   {
-      fill:        '#beb297',
-      stroke:      '#232323',
-      strokeWidth: 0.5,
-      size:        5,
-    },
+  reds: {
+    label: 'Rojos (Intensidad)',
+    colors: ['#fee5d9', '#fcbba1', '#fc9272', '#fb6a4a', '#ef3b2c', '#cb181d', '#99000d']
   },
+  purples: {
+    label: 'Púrpuras (Social)',
+    colors: ['#f2f0f7', '#dadaeb', '#bcbddc', '#9e9ac8', '#807dba', '#6a51a3', '#4a1486']
+  },
+  viridis: {
+    label: 'Viridis (Perceptual)',
+    colors: ['#440154', '#443983', '#31688e', '#21918c', '#35b779', '#90d743', '#fde725']
+  },
+  ylorrd: {
+    label: 'Amarillo → Rojo (Riesgo)',
+    colors: ['#ffffb2', '#fed976', '#feb24c', '#fd8d3c', '#fc4e2a', '#e31a1c', '#b10026']
+  },
+  rdylgn: {
+    label: 'Semáforo (Rojo → Verde)',
+    colors: ['#d73027', '#fc8d59', '#fee08b', '#ffffbf', '#d9ef8b', '#91cf60', '#1a9850']
+  },
+  categorical_ine: {
+    label: 'Categorías INE',
+    colors: ['#1d4ed8', '#059669', '#d97706', '#dc2626', '#7c3aed', '#0891b2', '#db2777', '#65a30d', '#ea580c', '#475569']
+  }
 };
+window.COLOR_RAMPS = COLOR_RAMPS;
 
-/* ──────────────────────────────────────────────────────────────
-   CLAVE DE ADMIN (NO MODIFICAR — compartida con admin/index.html)
-────────────────────────────────────────────────────────────── */
-const LS_KEY = 'geoportal_ine_layers_config';
+function sampleColorRamp(rampKey, count, invert = false) {
+  const ramp = COLOR_RAMPS[rampKey] || COLOR_RAMPS.blues;
+  const base = invert ? [...ramp.colors].reverse() : [...ramp.colors];
+  if (count <= 1) return [base[Math.floor(base.length / 2)]];
+  if (rampKey === 'categorical_ine') {
+    return Array.from({ length: count }, (_, i) => base[i % base.length]);
+  }
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const pos = Math.round((i * (base.length - 1)) / (count - 1));
+    out.push(base[pos]);
+  }
+  return out;
+}
+window.sampleColorRamp = sampleColorRamp;
 
-function getLayersConfig() {
+const LS_KEY = 'geoportal:v3:state';
+
+function loadPortalState() {
   try {
     const raw = localStorage.getItem(LS_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    return raw ? JSON.parse(raw) : {};
   } catch (e) {
-    console.warn('[config] Error leyendo localStorage admin:', e);
     return {};
   }
 }
 
-function saveLayersConfig(config) {
+function savePortalState(state) {
   try {
-    localStorage.setItem(LS_KEY, JSON.stringify(config));
-  } catch (e) {
-    console.error('[config] Error guardando en localStorage admin:', e);
-    throw e;
-  }
+    localStorage.setItem(LS_KEY, JSON.stringify(state));
+  } catch (e) {}
 }
 
-function isLayerEnabled(layerName) {
-  const config = getLayersConfig();
-  return config[layerName]?.enabled === true;
-}
-
-/* ──────────────────────────────────────────────────────────────
-   PERSISTENCIA DE ESTADO DEL VISOR (geoportal:capas:v1)
-   Valida esquema estricto y ofrece fallback seguro ante corrupción.
-────────────────────────────────────────────────────────────── */
-const PORTAL_STATE_KEY = 'geoportal:capas:v1';
-const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
-
-function isValidHexColor(val) {
-  return typeof val === 'string' && HEX_COLOR_RE.test(val.trim());
-}
-
-function _clampNumber(val, min, max, fallback) {
-  const n = Number(val);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.min(max, Math.max(min, n));
-}
-
-function _sanitizeStylePatch(patch) {
-  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return null;
-  const out = {};
-  if (isValidHexColor(patch.stroke)) out.stroke = patch.stroke.trim();
-  if (isValidHexColor(patch.fill))   out.fill   = patch.fill.trim();
-  if (patch.fillOpacity !== undefined) {
-    out.fillOpacity = _clampNumber(patch.fillOpacity, 0, 1, 0.25);
-  }
-  if (patch.weight !== undefined) {
-    out.weight = _clampNumber(patch.weight, 0.5, 10, 2);
-  }
-  if (patch.size !== undefined) {
-    out.size = _clampNumber(patch.size, 2, 20, 5);
-  }
-  if (typeof patch.cssFilter === 'string' && patch.cssFilter.length < 120) {
-    out.cssFilter = patch.cssFilter;
-  }
-  return Object.keys(out).length > 0 ? out : null;
-}
-
-function _defaultPortalState() {
-  return {
-    version:        1,
-    basemap:        'osm',
-    basemapOpacity: 1,
-    wmsOrder:       [],
-    wms:            {},
-    local:          {},
-  };
-}
-
-/**
- * Lee y valida geoportal:capas:v1 desde localStorage.
- * Si el JSON está corrupto o tiene estructura inválida, devuelve estado por defecto.
- */
-function loadPortalState() {
-  const fallback = _defaultPortalState();
+function parsePortalHash() {
   try {
-    const raw = localStorage.getItem(PORTAL_STATE_KEY);
-    if (!raw) return fallback;
-    const data = JSON.parse(raw);
-    if (!data || typeof data !== 'object' || Array.isArray(data) || data.version !== 1) {
-      return fallback;
-    }
-
-    const validBasemaps = ['osm', 'satellite', 'dark', 'topo'];
-    const result = _defaultPortalState();
-    result.basemap = validBasemaps.includes(data.basemap) ? data.basemap : 'osm';
-    result.basemapOpacity = _clampNumber(data.basemapOpacity, 0, 1, 1);
-
-    if (Array.isArray(data.wmsOrder)) {
-      result.wmsOrder = data.wmsOrder.filter(x => typeof x === 'string' && x.length > 0 && x.length < 120);
-    }
-
-    if (data.wms && typeof data.wms === 'object' && !Array.isArray(data.wms)) {
-      for (const [k, v] of Object.entries(data.wms)) {
-        if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
-        result.wms[k] = {
-          visible:     typeof v.visible === 'boolean' ? v.visible : undefined,
-          opacity:     v.opacity !== undefined ? _clampNumber(v.opacity, 0, 1, 1) : 1,
-          styleName:   typeof v.styleName === 'string' ? v.styleName : null,
-          customStyle: _sanitizeStylePatch(v.customStyle),
-        };
+    const h = window.location.hash.replace(/^#/, '');
+    if (!h) return null;
+    const p = new URLSearchParams(h);
+    const lat = parseFloat(p.get('lat'));
+    const lng = parseFloat(p.get('lng'));
+    const z   = parseInt(p.get('z'), 10);
+    const bm  = p.get('bm');
+    const layersRaw = p.get('layers');
+    let layers = null;
+    if (layersRaw !== null && layersRaw.trim() !== '') {
+      if (layersRaw.trim().toLowerCase() === 'none') {
+        layers = [];
+      } else {
+        layers = layersRaw.split(',').map(s => s.trim()).filter(Boolean);
       }
     }
 
-    if (data.local && typeof data.local === 'object' && !Array.isArray(data.local)) {
-      for (const [k, v] of Object.entries(data.local)) {
-        if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
-        result.local[k] = {
-          visible:     typeof v.visible === 'boolean' ? v.visible : false,
-          opacity:     v.opacity !== undefined ? _clampNumber(v.opacity, 0, 1, 1) : 1,
-          customStyle: _sanitizeStylePatch(v.customStyle),
-        };
-      }
+    const hasCenter = Number.isFinite(lat) && Number.isFinite(lng) && Number.isFinite(z);
+    const validBm = bm && ['osm', 'satellite', 'dark', 'topo'].includes(bm) ? bm : null;
+    if (hasCenter || validBm || layers !== null) {
+      return {
+        center: hasCenter ? [Math.max(-85, Math.min(85, lat)), Math.max(-180, Math.min(180, lng))] : null,
+        zoom:   hasCenter ? Math.max(MAP_INITIAL_VIEW.minZoom, Math.min(MAP_INITIAL_VIEW.maxZoom, z)) : null,
+        bm:     validBm,
+        layers
+      };
     }
+  } catch (_) {}
+  return null;
+}
+window.parsePortalHash = parsePortalHash;
 
-    return result;
-  } catch (e) {
-    console.warn('[config] localStorage geoportal:capas:v1 corrupto, usando fallback:', e);
-    return fallback;
+function buildPortalHash({ center, zoom, basemap, activeLayerIds }) {
+  const params = new URLSearchParams();
+  params.set('lat', Number(center.lat).toFixed(4));
+  params.set('lng', Number(center.lng).toFixed(4));
+  params.set('z', String(zoom));
+  params.set('bm', basemap || 'osm');
+  if (Array.isArray(activeLayerIds)) {
+    params.set('layers', activeLayerIds.length > 0 ? activeLayerIds.join(',') : 'none');
   }
+  return `#${params.toString()}`;
 }
+window.buildPortalHash = buildPortalHash;
 
-function savePortalState(stateObj) {
-  try {
-    const payload = {
-      version:        1,
-      basemap:        stateObj.basemap || 'osm',
-      basemapOpacity: _clampNumber(stateObj.basemapOpacity, 0, 1, 1),
-      wmsOrder:       Array.isArray(stateObj.wmsOrder) ? stateObj.wmsOrder : [],
-      wms:            stateObj.wms && typeof stateObj.wms === 'object' ? stateObj.wms : {},
-      local:          stateObj.local && typeof stateObj.local === 'object' ? stateObj.local : {},
-    };
-    localStorage.setItem(PORTAL_STATE_KEY, JSON.stringify(payload));
-  } catch (e) {
-    console.warn('[config] No se pudo guardar geoportal:capas:v1:', e);
+function formatCitizenValue(val) {
+  if (val === null || val === undefined) return '';
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val)) return String(val);
+    if (Number.isInteger(val)) return val.toLocaleString('es-GT');
+    return val.toLocaleString('es-GT', { maximumFractionDigits: 2 });
   }
-}
-
-/* ──────────────────────────────────────────────────────────────
-   CLASIFICACIÓN DE GEOMETRÍA
-────────────────────────────────────────────────────────────── */
-async function classifyLayer(layerName) {
-  if (KNOWN_LAYERS[layerName]) {
-    return KNOWN_LAYERS[layerName].geomType;
-  }
-  const short     = layerName.includes(':') ? layerName.split(':').pop() : layerName;
-  const heuristic = classifyLayerByName(short);
-  if (heuristic !== 'unknown') return heuristic;
-  return classifyLayerByWFS(layerName);
-}
-
-function classifyLayerByName(name) {
-  const lower = name.toLowerCase();
-  const lineHints    = ['rio', 'rios', 'camino', 'caminos', 'via', 'vias', 'red', 'linea', 'lineas', 'carretera', 'ruta', 'limite', 'limites', 'frontera', 'canal', 'quebrada', 'arroyo'];
-  const pointHints   = ['poblad', 'pueblo', 'aldea', 'caserio', 'paraje', 'finca', 'ciudad', 'cabecera', 'punto', 'lugar', 'hospital', 'escuela', 'centro', 'puesto', 'delegacion', 'estacion'];
-  const polygonHints = ['depto', 'departamento', 'municipio', 'region', 'zona', 'area', 'poligono', 'parcela', 'predio', 'lago', 'laguna', 'embalse', 'parque', 'reserva', 'bosque'];
-
-  for (const hint of lineHints)    if (lower.includes(hint)) return 'line';
-  for (const hint of pointHints)   if (lower.includes(hint)) return 'point';
-  for (const hint of polygonHints) if (lower.includes(hint)) return 'polygon';
-  return 'unknown';
-}
-
-async function classifyLayerByWFS(layerName) {
-  try {
-    const url = new URL(GEOSERVER_CONFIG.wfsUrl, window.location.origin);
-    url.searchParams.set('service',      'WFS');
-    url.searchParams.set('version',      GEOSERVER_CONFIG.wfsVersion);
-    url.searchParams.set('request',      'DescribeFeatureType');
-    url.searchParams.set('typeName',     layerName);
-    url.searchParams.set('outputFormat', 'application/json');
-
-    const resp = await fetch(url.toString(), { signal: AbortSignal.timeout(6000) });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-
-    const json  = await resp.json();
-    const props = json?.featureTypes?.[0]?.properties || [];
-    for (const prop of props) {
-      const type = (prop.localType || prop.type || '').toLowerCase();
-      if (type.includes('polygon') || type.includes('multipolygon')) return 'polygon';
-      if (type.includes('linestring') || type.includes('multilinestring')) return 'line';
-      if (type.includes('point') || type.includes('multipoint')) return 'point';
+  const str = String(val).trim();
+  if (/^-?\d+\.\d+$/.test(str)) {
+    const num = parseFloat(str);
+    if (Number.isFinite(num)) {
+      return num.toLocaleString('es-GT', { maximumFractionDigits: 2 });
     }
-    return 'unknown';
-  } catch (e) {
-    console.debug('[config] classifyLayerByWFS falló para', layerName, ':', e.message);
-    return 'unknown';
   }
+  return str;
+}
+window.formatCitizenValue = formatCitizenValue;
+
+function isValidHexColor(str) {
+  return typeof str === 'string' && /^#([0-9A-Fa-f]{3}){1,2}$/.test(str);
 }
 
 function getDrawOrder(geomType) {
-  return { polygon: 0, line: 1, point: 2, unknown: 1 }[geomType] ?? 1;
+  const g = String(geomType).toLowerCase();
+  if (g.includes('point'))   return 30;
+  if (g.includes('line'))    return 20;
+  if (g.includes('polygon')) return 10;
+  return 0;
 }
 
-/* ──────────────────────────────────────────────────────────────
-   EXPORTAR COMO GLOBALES
-────────────────────────────────────────────────────────────── */
-window.MAP_INITIAL_VIEW     = MAP_INITIAL_VIEW;
-window.GEOSERVER_CONFIG     = GEOSERVER_CONFIG;
-window.KNOWN_LAYERS         = KNOWN_LAYERS;
-window.PORTAL_STATE_KEY     = PORTAL_STATE_KEY;
-window.getLayersConfig      = getLayersConfig;
-window.saveLayersConfig     = saveLayersConfig;
-window.isLayerEnabled       = isLayerEnabled;
-window.loadPortalState      = loadPortalState;
-window.savePortalState      = savePortalState;
-window.isValidHexColor      = isValidHexColor;
-window.classifyLayer        = classifyLayer;
-window.classifyLayerByName  = classifyLayerByName;
-window.getDrawOrder         = getDrawOrder;
+function buildLayerServiceLinks(layer) {
+  if (!layer || !layer.id) {
+    return { wmsUrl: null, wfsUrl: null, layerName: '', wfsRestricted: false };
+  }
+  const origin = window.location.origin;
+  const encodedId = encodeURIComponent(layer.id);
+  const srcType = layer.source_type || 'geoserver';
+
+  if (srcType === 'external_wms') {
+    const ver = layer.external_config?.version || '1.3.0';
+    return {
+      wmsUrl: `${origin}/ogc/wms/${encodedId}?service=WMS&version=${encodeURIComponent(ver)}&request=GetCapabilities`,
+      wfsUrl: null,
+      layerName: layer.external_config?.remote_layer || layer.geoserver_layer || layer.id,
+      wfsRestricted: false
+    };
+  }
+
+  if (srcType === 'external_wfs') {
+    const ver = layer.external_config?.version || '2.0.0';
+    return {
+      wmsUrl: null,
+      wfsUrl: `${origin}/ogc/wfs/${encodedId}?service=WFS&version=${encodeURIComponent(ver)}&request=GetCapabilities`,
+      layerName: layer.external_config?.remote_layer || layer.geoserver_layer || layer.id,
+      wfsRestricted: layer.allow_download === false
+    };
+  }
+
+  return {
+    wmsUrl: `${origin}/ogc/wms/${encodedId}?service=WMS&version=1.3.0&request=GetCapabilities`,
+    wfsUrl: `${origin}/ogc/wfs/${encodedId}?service=WFS&version=2.0.0&request=GetCapabilities`,
+    layerName: layer.geoserver_layer || layer.id,
+    wfsRestricted: layer.allow_download === false
+  };
+}
+window.buildLayerServiceLinks = buildLayerServiceLinks;
+
+async function copyTextToClipboard(text) {
+  const value = String(text || '');
+  if (!value) return false;
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(value);
+      return true;
+    } catch (_) {}
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = value;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return Boolean(ok);
+  } catch (_) {
+    return false;
+  }
+}
+window.copyTextToClipboard = copyTextToClipboard;

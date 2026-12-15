@@ -4,3 +4,22 @@ __pycache__/
 *.log
 .DS_Store
 Thumbs.db
+.pytest_cache/
+
+# Environment & local credentials
+.env
+.env.*
+!.env.example
+admin.txt
+BD/
+geoserver/
+*credenciales*
+*parametos*
+
+# Temporary uploads, logs, backups & venv
+temp/
+logs/
+backups/
+.venv/
+*.tmp
+dist_pages/

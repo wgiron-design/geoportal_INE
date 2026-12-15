@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: geoportal-ine-api
+    runtime: docker
+    plan: free
+    region: ohio
+    healthCheckPath: /api/health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: GEOSERVER_ENABLED
+        value: "false"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: LOG_TO_FILE
+        value: "false"
+      - key: SESSION_PURGE_INTERVAL_SECONDS
+        value: "0"
+      - key: DB_POOL_MIN_SIZE
+        value: "0"
+      - key: DB_POOL_MAX_SIZE
+        value: "8"
+      - key: TRUSTED_PROXIES
+        value: "*"
+      - key: EXTERNAL_OGC_ALLOW_PRIVATE
+        value: "false"
+      - key: DATABASE_URL
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false

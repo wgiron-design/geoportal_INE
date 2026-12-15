@@ -1,1 +1,0 @@
-Nota: Para uso futuro, el servidor Python debe estar activo. Puedes iniciarlo con: python -m http.server 8080 desde C:\IA\Geoportal
